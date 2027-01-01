@@ -5,6 +5,19 @@
 const MEBIBYTE = 1024 * 1024;
 
 /**
+ * Prefer documentation excerpts on iPhone and iPad, where adapter limits do not
+ * establish that a browser tab has enough memory to load a language model.
+ * Desktop-mode iPad browsers identify themselves as a touch-enabled Mac.
+ *
+ * @param {{userAgent?: string, platform?: string, maxTouchPoints?: number}} browser
+ * @returns {boolean}
+ */
+export function prefersDocumentationAnswers(browser) {
+  return /iPhone|iPad|iPod/iu.test(browser.userAgent ?? "")
+    || (/Mac/iu.test(browser.platform ?? "") && (browser.maxTouchPoints ?? 0) > 1);
+}
+
+/**
  * Report whether a WebLLM model name selects half-precision shaders.
  *
  * @param {string} modelId

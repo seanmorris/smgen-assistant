@@ -3,7 +3,7 @@
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
 import { fitPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
-import { adapterCompatibilityIssue, buildDeviceReport, recommendModel } from "./model-selection.mjs";
+import { adapterCompatibilityIssue, buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "./model-selection.mjs";
 import { renderMarkdown } from "./render.mjs";
 
 /** @typedef {import('../shared/types.mjs').Corpus} Corpus */
@@ -31,6 +31,8 @@ import { renderMarkdown } from "./render.mjs";
 const assetBase = new URL("./", import.meta.url);
 const evaluationMode = new URL(location.href).searchParams.get("evaluation") === "1";
 const deviceMemoryGB = /** @type {Navigator & {deviceMemory?: number}} */ (navigator).deviceMemory ?? null;
+const documentationOnly = prefersDocumentationAnswers(navigator);
+const documentationNote = "Answers come directly from this site's documentation. No AI model download.";
 let transcriptKey = `smgen-assistant:transcript:v3:${assetBase.pathname}`;
 let modelKey = `smgen-assistant:model:${assetBase.pathname}`;
 const titleElement = /** @type {HTMLHeadingElement} */ (document.querySelector("#assistant-title"));
@@ -285,8 +287,8 @@ function showRetry(article, question, message) {
  * @param {boolean} working
  */
 function setWorking(working) {
-  questionElement.disabled = working || !config || !gpuAdapter || !selectedModel;
-  submitButton.disabled = working || !config || !gpuAdapter || !selectedModel;
+  questionElement.disabled = working || !config || (!documentationOnly && (!gpuAdapter || !selectedModel));
+  submitButton.disabled = questionElement.disabled;
   modelSelectElement.disabled = working || !config || !gpuAdapter || !selectedModel;
   submitButton.hidden = Boolean(generation);
   cancelButton.hidden = !generation;
@@ -326,6 +328,14 @@ function modelNote(model, ready = false) {
 function configureModelPicker(adapter) {
   if (!config) return;
   models = Array.isArray(config.models) && config.models.length ? config.models : [config.model];
+  if (documentationOnly) {
+    selectedModel = null;
+    recommendedModel = null;
+    modelChoiceElement.hidden = true;
+    modelSelectElement.replaceChildren();
+    modelNoteElement.textContent = documentationNote;
+    return;
+  }
   recommendedModel = adapter ? recommendModel(adapter, models, deviceMemoryGB) : null;
   let stored = "";
   try {
@@ -458,6 +468,25 @@ function sourceLinks(chunks) {
 }
 
 /**
+ * Build a cited answer from documentation without allocating a model or GPU.
+ * @param {CorpusChunk[]} sources
+ * @param {string} question
+ * @returns {TranscriptMessage}
+ */
+function documentationAnswer(sources, question) {
+  const extracted = formatExtractiveAnswerSet(sources, question);
+  const best = extracted.sources[0];
+  return {
+    role: "assistant",
+    content: extracted.answer || (best
+      ? `See **${best.heading || best.title}** for the closest matching documentation. [Source 1]`
+      : "Try a more specific term from the documentation."),
+    sources: sourceLinks(extracted.sources),
+    ...(best ? { excerpt: extracted.sources.map((source) => source.content).join("\n\n") } : {})
+  };
+}
+
+/**
  * Finish an evaluation question immediately when generation cannot complete.
  *
  * @param {string} question
@@ -546,6 +575,21 @@ async function askQuestion(suppliedQuestion) {
   setWorking(true);
   reportActivity(true);
   try {
+    if (documentationOnly) {
+      generation.signal.throwIfAborted();
+      const answer = documentationAnswer(retrieved, question);
+      activity.article.className = "message assistant";
+      renderAssistantMessage(activity.article, answer);
+      transcript.push({ role: "user", content: question }, answer);
+      transcript = transcript.slice(-20);
+      storeTranscript();
+      reportEvaluation({ modelId: "", question, retrieval: { mode: "lexical" },
+        retrievedSources: sourceLinks(retrieved), fittedSources: [],
+        displayedSources: answer.sources ?? [], displayedAnswer: answer.content,
+        rawAnswer: "", outcome: "extractive", fallback: true, validation: { ok: true, extractive: true },
+        timing: { engineMs: 0, generationMs: 0, totalMs: Math.round(performance.now() - startedAt), reusedEngine: false } });
+      return;
+    }
     const engineStartedAt = performance.now();
     const activeEngine = await ensureEngine(activity);
     const engineReadyAt = performance.now();
@@ -594,13 +638,7 @@ async function askQuestion(suppliedQuestion) {
     const grounding = formatGeneratedAnswer(assistantMessage.content, fitted.sources, finishReason, question);
     if (!grounding.ok) {
       console.warn("smgen-assistant: rejected ungrounded answer", grounding);
-      const extracted = formatExtractiveAnswerSet(fitted.sources, question);
-      const best = extracted.sources[0];
-      assistantMessage.content = extracted.answer || (best
-        ? `See **${best.heading || best.title}** for the closest matching documentation. [Source 1]`
-        : "Try a more specific term from the documentation.");
-      assistantMessage.sources = sourceLinks(extracted.sources);
-      if (best) assistantMessage.excerpt = extracted.sources.map((source) => source.content).join("\n\n");
+      Object.assign(assistantMessage, documentationAnswer(fitted.sources, question));
     } else {
       assistantMessage.content = grounding.answer;
       assistantMessage.sources = sourceLinks(grounding.sources);
@@ -636,6 +674,8 @@ async function askQuestion(suppliedQuestion) {
     if (error instanceof DOMException && error.name === "AbortError") {
       activity.article.className = "message assistant";
       activity.article.textContent = "Answer stopped.";
+    } else if (documentationOnly) {
+      showRetry(activity.article, question, "Local search could not finish. Check the connection and try again.");
     } else {
       console.error("smgen-assistant: question failed", error);
       const module = await import("./engine-client.mjs");
@@ -656,8 +696,8 @@ async function askQuestion(suppliedQuestion) {
     generation = null;
     setWorking(false);
     reportActivity(false);
-    statusElement.textContent = engine ? "Ready" : "Starts with your first question";
-    liveStatusElement.textContent = engine ? "The assistant is ready." : "";
+    statusElement.textContent = engine || documentationOnly ? "Ready" : "Starts with your first question";
+    liveStatusElement.textContent = engine || documentationOnly ? "The assistant is ready." : "";
     questionElement.focus();
     scrollToBottom();
   }
@@ -720,9 +760,12 @@ async function start() {
     const [loadedConfig, loadedCorpus, detectedAdapter] = await Promise.all([
       fetchJson("config.json"),
       fetchJson("corpus.json"),
-      requestGpuAdapter()
+      documentationOnly ? null : requestGpuAdapter()
     ]);
-    config = loadedConfig;
+    config = documentationOnly ? {
+      ...loadedConfig,
+      greeting: "Ask about this site's documentation. Answers use matching excerpts and source links, without downloading an AI model."
+    } : loadedConfig;
     corpus = loadedCorpus;
     gpuAdapter = detectedAdapter;
     configureStorageKeys(loadedConfig);
@@ -733,12 +776,17 @@ async function start() {
         userAgent: navigator.userAgent,
         platform: navigator.platform,
         deviceMemoryGB,
+        answerMode: documentationOnly ? "extractive" : "generated",
         ...(gpuAdapter ? buildDeviceReport(gpuAdapter, models, deviceMemoryGB) : { adapter: null, recommendedModelId: null, models: [] })
       };
     }
     restoreTranscript();
     renderTranscript();
-    if (!("gpu" in navigator)) {
+    if (documentationOnly) {
+      statusElement.textContent = "Ready";
+      modelNoteElement.textContent = documentationNote;
+      setWorking(false);
+    } else if (!("gpu" in navigator)) {
       statusElement.textContent = "WebGPU unavailable";
       modelNoteElement.textContent = "This browser does not provide WebGPU.";
     } else if (!gpuAdapter) {

@@ -16,7 +16,7 @@ panel.
 
 ## Loading Sequence
 
-The browser performs these steps in order:
+Browsers using generated answers perform these steps in order:
 
 1. Load `loader.js` from the generated assistant directory.
 2. Fetch `config.json`.
@@ -25,11 +25,23 @@ The browser performs these steps in order:
    reported system memory.
 5. Add the lotus launcher when at least one model is compatible.
 6. Create the assistant iframe after the visitor opens the launcher.
-7. Load the corpus, frame script, and WebLLM runtime inside the iframe.
-8. Start the model download after the first question.
+7. Load the corpus and frame script inside the iframe.
+8. Load WebLLM and start the model download after the first question.
 
 An unsupported device does not receive an inactive button. The loader remains
 hidden and does not create the iframe.
+
+### iPhone and iPad
+
+iPhone and iPad browsers use documentation excerpts with source links. The
+launcher appears after loading the configuration, without requesting WebGPU.
+Opening it loads the frame and corpus. Questions use local keyword retrieval
+without downloading a model. Saved model choices are ignored, and the model
+picker is hidden.
+
+This conservative default avoids starting a model on devices where adapter
+limits do not establish that a browser tab has enough memory. It also applies
+when an iPad requests the desktop version of a site.
 
 ## Model Downloads
 
@@ -76,6 +88,11 @@ the handle has focus. The expand button fills the available space above the
 launcher and restores the prior size. The selected size persists for the
 assistant path.
 
+On narrow screens the panel fits the visible viewport and follows changes
+when the on-screen keyboard opens. Text inputs retain a 16-pixel font, touch
+controls have larger targets, and only the conversation scrolls within the
+panel.
+
 ## Worker Isolation
 
 WebLLM runs in a dedicated worker. Token generation therefore does not occupy
@@ -91,7 +108,8 @@ before it starts an engine. Model artifacts remain in IndexedDB.
 
 Check `loader.js` and `config.json` in the Network panel. If both return 200,
 inspect `navigator.gpu` and the configured model requirements. A missing
-launcher is expected when WebGPU is unavailable or every model is incompatible.
+launcher is expected when WebGPU is unavailable or every model is incompatible,
+except on iPhone and iPad, where documentation answers do not require WebGPU.
 
 ### An f16 shader fails to compile
 

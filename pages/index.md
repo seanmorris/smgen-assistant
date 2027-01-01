@@ -64,8 +64,9 @@ static assets.
 
 The build requires Node.js 20 or newer and an existing SMGen site. See the
 [SMGen installation guide](https://seanmorris.github.io/smgen/index.html) to
-create one. Visitors need a browser with WebGPU and enough memory for at least
-one configured model.
+create one. Generated answers need a browser with WebGPU and enough memory for
+at least one configured model. iPhone and iPad browsers use documentation
+excerpts with source links and do not require WebGPU.
 
 Install the package in the site project:
 
@@ -97,13 +98,15 @@ smgen serve
 ```
 
 Open <http://localhost:8000>. The lotus launcher appears after the small loader
-confirms that one configured model fits the browser's WebGPU adapter. The
-iframe, corpus, WebLLM runtime, worker, and model remain unloaded until the
+confirms that one configured model fits the browser's WebGPU adapter, or that
+the device uses documentation answers. The iframe and corpus load when the
 visitor opens the assistant.
 
 ## First Question
 
-The first question starts the selected model download. The interface reports
+On iPhone and iPad, questions return matching documentation excerpts without
+downloading a model. On other supported browsers, the first question starts
+the selected model download. The interface reports
 the estimated download and memory use before it starts. WebLLM stores the model
 in browser storage for later visits.
 

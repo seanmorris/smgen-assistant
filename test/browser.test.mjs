@@ -6,6 +6,7 @@ import vm from "node:vm";
 import test from "node:test";
 import {
   adapterCompatibilityIssue,
+  createAssistantEngine,
   createModelAppConfig,
   isCacheNetworkError,
   loadModelWithRetry,
@@ -13,7 +14,7 @@ import {
   modelNeedsShaderF16,
   streamAnswer
 } from "../src/browser/engine-client.mjs";
-import { buildDeviceReport, recommendModel } from "../src/browser/model-selection.mjs";
+import { buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "../src/browser/model-selection.mjs";
 import { countRuntimePromptTokens } from "../src/browser/prompt-tokens.mjs";
 import { renderMarkdown, safeLink } from "../src/browser/render.mjs";
 import { VERSION } from "../src/shared/version.mjs";
@@ -30,8 +31,13 @@ class FakeElement {
     this.className = "";
     /** @type {Record<string, string>} */
     this.dataset = {};
-    /** @type {Record<string, string>} */
-    this.style = {};
+    /** @type {Map<string, string>} */
+    const styleValues = new Map();
+    this.style = {
+      width: "", height: "", visibility: "",
+      setProperty: (/** @type {string} */ name, /** @type {string} */ value) => { styleValues.set(name, value); },
+      getPropertyValue: (/** @type {string} */ name) => styleValues.get(name) ?? ""
+    };
     /** @type {unknown[]} */
     this.children = [];
     this.offsetWidth = 400;
@@ -273,6 +279,81 @@ test("loader stays hidden when no configured model matches the adapter", async (
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(appended.map((element) => element.tagName), ["STYLE", "BUTTON"]);
   assert.equal(appended[1]?.hidden, true);
+});
+
+test("mobile Apple browsers use documentation answers, including desktop-mode iPads", () => {
+  assert.equal(prefersDocumentationAnswers({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" }), true);
+  assert.equal(prefersDocumentationAnswers({ userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)" }), true);
+  assert.equal(prefersDocumentationAnswers({ userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 5 }), true);
+  assert.equal(prefersDocumentationAnswers({ userAgent: "Mozilla/5.0 (Macintosh)", platform: "MacIntel", maxTouchPoints: 0 }), false);
+  assert.equal(prefersDocumentationAnswers({}), false);
+});
+
+test("iPhone model startup stops before requesting a GPU or loading WebLLM", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let requestedGpu = false;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+    gpu: { requestAdapter() { requestedGpu = true; throw new Error("GPU allocation must not run"); } }
+  } });
+  try {
+    await assert.rejects(createAssistantEngine({
+      model: { id: "Qwen2.5-1.5B-Instruct-q4f32_1-MLC", label: "Qwen" },
+      assetBase: new URL("https://example.test/__smgen-assistant/"),
+      onProgress() {}
+    }), /documentation answers/u);
+    assert.equal(requestedGpu, false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  }
+});
+
+test("iPhone launcher works without WebGPU and follows the visible keyboard viewport", async () => {
+  /** @type {FakeElement[]} */
+  const appended = [];
+  /** @type {Map<string, Function>} */
+  const viewportListeners = new Map();
+  const viewport = { width: 430, height: 932, offsetLeft: 0, offsetTop: 0,
+    addEventListener: (/** @type {string} */ type, /** @type {Function} */ listener) => viewportListeners.set(type, listener) };
+  const context = {
+    URL,
+    navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" },
+    fetch: async () => ({ ok: true, json: async () => ({ model: { id: "large-model", label: "Large model" } }) }),
+    location: { href: "https://example.test/project/page.html" },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    document: {
+      currentScript: { src: "https://example.test/project/__smgen-assistant/loader.js" },
+      title: "Page",
+      documentElement: { classList: { contains: () => false } },
+      head: { append: (/** @type {FakeElement} */ element) => appended.push(element) },
+      body: { append: (/** @type {FakeElement} */ element) => appended.push(element) },
+      querySelector: () => null,
+      createElement: (/** @type {string} */ tag) => new FakeElement(tag)
+    },
+    window: {
+      innerWidth: 430, innerHeight: 932, visualViewport: viewport,
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      addEventListener() {}
+    }
+  };
+  vm.runInNewContext(await readFile(new URL("../dist/browser/loader.js", import.meta.url), "utf8"), context);
+  await new Promise((resolve) => setImmediate(resolve));
+  const button = appended.find((element) => element.tagName === "BUTTON");
+  assert.equal(button?.hidden, false);
+  button?.dispatch("click");
+  await new Promise((resolve) => setImmediate(resolve));
+  const shell = appended.find((element) => element.className === "smgen-assistant-shell");
+  assert.ok(shell);
+  assert.equal(shell.style.getPropertyValue("--smgen-viewport-height"), "932px");
+  viewport.height = 400;
+  viewport.offsetTop = 100;
+  viewportListeners.get("resize")?.();
+  assert.equal(shell.style.getPropertyValue("--smgen-viewport-height"), "400px");
+  assert.equal(shell.style.getPropertyValue("--smgen-viewport-top"), "100px");
+  assert.equal(shell.style.getPropertyValue("--smgen-viewport-bottom"), "432px");
+  assert.equal(button?.style.getPropertyValue("--smgen-viewport-bottom"), "432px");
 });
 
 test("generated data and browser storage are isolated by site", async () => {
