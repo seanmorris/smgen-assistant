@@ -118,6 +118,7 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
   .composer-input { min-height: 3rem; }
   .composer textarea { height: 2.5rem; min-height: 2.5rem; }
   .messages { padding: .5rem; }
+  #model-note { white-space: nowrap; }
 }
 
 @media (prefers-reduced-motion: no-preference) { .messages { scroll-behavior: smooth; } }
