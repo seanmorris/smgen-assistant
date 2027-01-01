@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: seanmorris/smgen
-          ref: 2a790dd84cbcefbc15a1cbee1a87fa8547dfb233
+          ref: 93660d03cd22f7d8d4d7a25976587f0e0ca723f3
           path: .smgen-core
 
       - name: Set up Node.js
