@@ -421,7 +421,7 @@ function disconnect() {
 accountButton.addEventListener("click", async () => {
   if (generation || !provider) return;
   if (!endpoint) {
-    window.open(oauth || provider.login, "_blank", popupFeatures(window));
+    window.open(oauth || provider.login, "_blank", popupFeatures());
     return;
   }
   if (session || login) {

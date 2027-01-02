@@ -86,7 +86,7 @@ try {
       const features = await account.evaluate(() => window.requestedPopup);
       assert.match(features, /popup=yes,noopener,noreferrer/);
       const requestedWidth = Number(new URLSearchParams(features.replaceAll(",", "&")).get("width"));
-      assert.equal(requestedWidth, await account.evaluate(() => Math.min(720, screen.availWidth)));
+      assert.equal(requestedWidth, await page.evaluate(() => Math.min(720, screen.availWidth)));
       await popup.evaluate(() => window.close());
       await f.locator("#submit").click();
       const area = f.locator("dialog textarea");

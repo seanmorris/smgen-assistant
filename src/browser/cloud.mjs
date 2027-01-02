@@ -2,13 +2,21 @@
 
 /** @typedef {typeof import("../shared/cloud.mjs").providers[number]} Choice */
 
+/** WebKit may report the iframe dimensions as the entire screen. */
+function popupHost() {
+  try {
+    if (window.parent.location.origin === location.origin) return window.parent;
+  } catch { /* A cross-origin embed can only read its own screen. */ }
+  return window;
+}
+
 /**
  * Center a sign-in window with room for consent controls over the browser. Leave headroom for
  * browser chrome and clamp to the current display, including secondary screens.
  * @param {{screenX: number, screenY: number, outerWidth: number, outerHeight: number,
- *   screen: {availWidth: number, availHeight: number, availLeft?: number, availTop?: number}}} host
+ *   screen: {availWidth: number, availHeight: number, availLeft?: number, availTop?: number}}} [host]
  */
-export function popupFeatures(host) {
+export function popupFeatures(host = popupHost()) {
   const { availWidth, availHeight, availLeft, availTop } = host.screen;
   const height = Math.min(940, Math.max(320, availHeight - 96), availHeight);
   const width = Math.min(720, availWidth);
@@ -58,7 +66,7 @@ export async function signIn(endpoint, signal) {
     const ticket = await new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       bus.onmessage = (event) => resolve(event.data);
-      window.open(endpoint + "/login?channel=" + channel, "_blank", popupFeatures(window));
+      window.open(endpoint + "/login?channel=" + channel, "_blank", popupFeatures());
     });
     if (typeof ticket !== "string" || !ticket) throw new Error("Sign-in was cancelled or timed out. Allow pop-ups and try again.");
     const result = await callService(endpoint + "/session", ticket, {}, signal);
@@ -129,7 +137,7 @@ export function reviewPrompt(provider, prompt, onReply) {
   link.onclick = (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    window.open(provider.url, "_blank", popupFeatures(window));
+    window.open(provider.url, "_blank", popupFeatures());
   };
   link.textContent = "Open " + provider.name + " ↗";
   const status = /** @type {HTMLElement} */ (dialog.querySelector("[role=status]"));
