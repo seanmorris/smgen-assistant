@@ -10,9 +10,25 @@ menus:
 
 # Personal ChatGPT access
 
-The hosted demo offers local models and **Documentation**. A personal
-installation can also use [ChatGPT plan access](https://developers.openai.com/siwc/token-sharing-open-source)
-with a listener running on the reader's own computer.
+Local models and **Documentation** are available on ordinary visits.
+The experimental ChatGPT launcher runs on your own computer and uses
+[OpenAI's personal sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source).
+An eligible ChatGPT plan and Node.js 20 or newer are required.
+
+## Start the launcher
+
+From an up-to-date smgen-assistant checkout, run `npm ci` once.
+Then start the launcher on the same computer as the browser.
+
+```sh
+npm run chatgpt
+```
+
+Open [the local launcher](http://127.0.0.1:8790/) and leave its tab open.
+Choose a demo or enter the root URL of a trusted site running this version
+of the plugin, such as `https://example.org/docs/`. The site opens in
+a new tab. The launcher can connect several sites at once.
+Each has a separate Assistant session.
 
 ## Ask in the Assistant
 
@@ -24,28 +40,22 @@ with a listener running on the reader's own computer.
    relevant passages. The response appears with source links in this conversation.
 4. Select **Sign out** to end the session or switch back to a local option.
 
-## Connect a personal installation
+Stop the launcher with Ctrl+C when you finish. This ends all sessions.
 
-Use a trusted local site. Add the following setting to
-`.smgen-assistant.yaml`, then rebuild.
+## For site owners
 
-```yaml
-cloud:
-  chatgpt: http://127.0.0.1:8790
-```
+Build with this version of SMGen Assistant. The launcher works with HTTPS
+sites, including private networks, and local previews on `http://127.0.0.1`.
+Only the reader's browser needs access to your site. OpenAI credentials
+stay in the personal application. No per-site OAuth client, API key or
+Worker is required. Set `cloud: false` in `.smgen-assistant.yaml` to turn
+off personal connections.
 
-Run the [personal listener](https://github.com/seanmorris/smgen-assistant/blob/master/cloud/README.md)
-on the same computer as the browser. Give it the exact URL of that site's
-Assistant frame. It registers the installation with OpenAI and keeps
-provider tokens in memory. Only the Assistant session reaches the browser.
+The launcher uses a browser message channel between the tabs. A site that
+isolates browsing contexts with `Cross-Origin-Opener-Policy: same-origin`
+may block this connection. See the [setup guide](https://github.com/seanmorris/smgen-assistant/blob/master/cloud/README.md)
+for a single-site configuration.
 
-## Public sites and intranets
-
-Leave `cloud` unset for local processing. No external access to the
-documentation server is required.
-
-[Website sign-in](https://developers.openai.com/siwc/website) alone cannot
-authorize model requests. OpenAI directs operators of remotely hosted
-products to its [plan access form](https://openai.com/form/sign-in-with-chatgpt-interest/).
-Installing the plugin does not grant that access. The model picker ignores
-older standalone login links.
+OpenAI requires a [loopback callback](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+for this flow. A hosted service that offers plan access without a reader's
+local application has a [separate application process](https://openai.com/form/sign-in-with-chatgpt-interest/).

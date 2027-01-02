@@ -46,14 +46,14 @@ export async function makeProvider(id, origin, env, fetcher = fetch, keySet) {
       const who = digest(id + ":" + subject);
       const scopes = new Set(String(tokens.scope).split(" "));
       if (!tokens.access_token || !scopes.has("chatgpt.tokens.use.direct") || !scopes.has("resource.invoke")
-          || !(tokens.expires_in > 0)) throw new Error("Plan usage not authorized");
+          || !(tokens.expires_in > 0)) throw Object.assign(new Error("Plan usage not authorized"), { reason: "plan" });
       await registrationInfo.remember(clientId, subject);
       const catalog = await checked(fetcher, resource + "/models", {
         headers: { Authorization: "Bearer " + tokens.access_token }
       });
       const selected = (await catalog.json()).models.find(item =>
         item.visibility === "list" && typeof item.slug === "string" && item.slug && (!model || item.slug === model));
-      if (!selected?.slug) throw new Error("No eligible ChatGPT model");
+      if (!selected?.slug) throw Object.assign(new Error("No eligible ChatGPT model"), { reason: "model" });
       return { who, plan: true, model: selected.slug, displayName: selected.display_name || selected.slug, token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 };
     },
     async answer(account, messages, signal) {

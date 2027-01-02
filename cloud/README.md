@@ -5,7 +5,31 @@ only offers ChatGPT when a personal inference connection is configured.
 A website login by itself grants no plan usage. Older sign-in URLs and
 `handoff` entries are ignored. Remove them when updating a site.
 
-## Use an eligible ChatGPT plan on your own device
+## Connect independent documentation sites
+
+From this checkout with Node.js 20 or newer, run `npm ci` and then
+`npm run chatgpt`. If this version is already installed in another project,
+run `npx --no-install smgen-assistant chatgpt` there instead.
+
+Open http://127.0.0.1:8790/ in your browser. Leave this local tab open.
+Choose a demo or enter the base URL of a site built with this version of the
+plugin. The launcher opens that site and adds ChatGPT below the local choices.
+Choose ChatGPT, sign in through the popup, approve plan use and press **Ask**.
+Each site gets its own limited session. You can use sites on private
+networks without publishing the documentation or registering them with OpenAI.
+
+Only the launcher's own tab can enroll a site. The browser connects it to
+the site's Assistant through a message channel. The local app accepts its
+own session, answer and logout requests for that frame. It verifies the
+OpenAI credentials and sends the question and relevant documentation to
+OpenAI. Quit the launcher with Ctrl+C to end all sessions.
+
+Open the site normally to use only local choices. On a site you maintain,
+set `cloud: false` to disable the launcher. Some browsing context isolation
+policies prevent a launcher tab from retaining a connection. Sites that
+already set a listener URL use their existing single-site connection.
+
+## Single-site setup
 
 [OpenAI's open-source flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 uses a browser callback to a service on the reader's own computer. It needs

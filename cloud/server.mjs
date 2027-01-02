@@ -42,7 +42,7 @@ async function readPrompt(request) {
 
 // One short-lived memory store for a single Node process. No provider tokens or
 // prompts in URLs, logs, or the frame. Sign-in tickets are consumed exactly once.
-export function gateway({ origin, frame, providers, limit = 100, perUser = 10 }) {
+export function gateway({ origin, frame, launcher, providers, limit = 100, perUser = 10 }) {
   const pending = new Map(), tickets = new Map(), sessions = new Map(), counts = new Map();
   const cookie = origin.protocol === "https:" ? "__Host-smgen-oauth" : "smgen-oauth";
   const flags = "; Path=/; HttpOnly; SameSite=Lax" + (origin.protocol === "https:" ? "; Secure" : "");
@@ -73,16 +73,19 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
     };
     try {
       if (req.headers.host !== origin.host) return send(403);
+      if (launcher && await launcher.handle(req, res, origin)) return;
       const { pathname, searchParams } = new URL(req.url, origin);
       const [, id, action, ...extra] = pathname.split("/");
       const provider = providers.get(id);
       if (extra.length || !provider) return send(404);
       prune();
       if (req.method === "GET" && action === "login") {
+        const targetFrame = launcher ? launcher.frames.get(searchParams.get("frame")) : frame;
+        if (!targetFrame || (searchParams.has("frame") && searchParams.get("frame") !== targetFrame.href)) return send(403);
         const channel = searchParams.get("channel");
         if (!/^[a-f0-9-]{36}$/.test(channel || "")) return send(400);
         if (pending.size >= 256 || tickets.size + sessions.size >= 512) return send(429);
-        const tx = { id, channel, state: secret(), binding: secret(), nonce: secret(), verifier: secret(), until: Date.now() + 3 * minute };
+        const tx = { id, channel, frame: targetFrame, state: secret(), binding: secret(), nonce: secret(), verifier: secret(), until: Date.now() + 3 * minute };
         const target = await provider.start(tx);
         pending.set(tx.state, tx);
         res.setHeader("Set-Cookie", cookie + "=" + tx.binding + "; Max-Age=180" + flags);
@@ -93,21 +96,24 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
         if (!tx || tx.id !== id || searchParams.getAll("state").length !== 1 || !(req.headers.cookie || "").split(/;\s*/).includes(cookie + "=" + tx.binding)) return send(403);
         pending.delete(tx.state);
         res.setHeader("Set-Cookie", cookie + "=; Max-Age=0" + flags);
-        const result = new URL(frame);
+        const result = new URL(tx.frame);
         const params = new URLSearchParams({ "smgen-cloud": tx.channel });
         try {
           const account = await provider.finish(tx, searchParams);
           const ticket = secret();
-          tickets.set(ticket, { id, account, until: Date.now() + minute });
+          tickets.set(ticket, { id, account, frame: tx.frame.href, until: Date.now() + minute });
           params.set("ticket", ticket);
-        } catch {
-          // Return cancellation without forwarding provider diagnostics or credentials.
+        } catch (error) {
+          // Pass only known status codes to the popup, never provider diagnostics.
+          if (["plan", "model"].includes(error.reason)) params.set("reason", error.reason);
         }
         result.hash = params.toString();
         return redirect(result.href);
       }
-      if (req.headers.origin !== frame.origin) return send(403);
-      res.setHeader("Access-Control-Allow-Origin", frame.origin);
+      const source = launcher ? launcher.frames.get(req.headers["x-smgen-frame"]) : frame;
+      const caller = launcher ? origin.origin : frame.origin;
+      if (!source || req.headers.origin !== caller) return send(403);
+      res.setHeader("Access-Control-Allow-Origin", caller);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Methods", "POST");
       res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
@@ -116,7 +122,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
       const key = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       if (action === "session") {
         const ticket = tickets.get(key);
-        if (!ticket || ticket.id !== id) return send(401);
+        if (!ticket || ticket.id !== id || ticket.frame !== source.href) return send(401);
         tickets.delete(key);
         if (!ticket.account.plan || !ticket.account.model || ticket.account.expires <= Date.now()) return send(403);
         const session = secret();
@@ -124,7 +130,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
         return send(200, { session, billing: "plan", model: ticket.account.displayName || ticket.account.model });
       }
       const record = sessions.get(key);
-      if (!record || record.id !== id) return send(401);
+      if (!record || record.id !== id || record.frame !== source.href) return send(401);
       if (action === "logout") {
         sessions.delete(key);
         return send(200);

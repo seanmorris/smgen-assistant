@@ -10,7 +10,7 @@ The launcher loads the configuration. Opening the assistant loads its frame and 
 
 Local models appear first. **Documentation** answers with excerpts and links without a model download. These options work on static sites with no account or inference service.
 
-The optional [personal ChatGPT integration](cloud/README.md) uses OAuth on a reader's own computer. It requires an eligible account and a local callback listener. Answers appear in the same conversation. The hosted documentation uses local options only.
+The optional [personal ChatGPT integration](cloud/README.md) uses OAuth on a reader's own computer. It requires an eligible account and a local callback listener. Answers appear in the same conversation. Run `npm run chatgpt` from this checkout and open [the launcher](http://127.0.0.1:8790/) to connect a trusted site. No site registration or hosted inference service is needed for this personal setup.
 
 ## Requirements
 

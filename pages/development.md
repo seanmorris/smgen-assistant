@@ -43,6 +43,10 @@ Both tests block model downloads. Use Chromium at `/usr/bin/chromium` or
 set `BROWSER_PATH` to the executable. For WebKit, set `BROWSER=webkit`
 and point `BROWSER_PATH` to a Playwright WebKit executable.
 
+Run `node eval/personal-browser.mjs` with port 8790 available to exercise
+the launcher against two temporary HTTPS sites. It uses OpenSSL to create
+a temporary test certificate and simulates the provider.
+
 ## Build the Package
 
 Compile command-line and browser assets:
