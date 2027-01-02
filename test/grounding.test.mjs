@@ -585,3 +585,37 @@ test("discard an unverified opener, never change the condition on a warning", ()
   assert.equal(result.answer, good + " [Source 1]");
   assert.equal(formatGeneratedAnswer(good, [source], "length", "", "prose").ok, false);
 });
+
+test("high word overlap cannot reverse a prohibition or a documented state", () => {
+  const first = sources[0];
+  assert(first);
+  for (const [text, wrong] of [
+    ["Never put secret keys or tokens in public Markdown.", "Put secret keys or tokens in public Markdown."],
+    ["External links and scripts are disabled in previews.", "External links and scripts are enabled in previews."],
+    ["The payment service remains responsible for tax and shipping.", "The payment service is not responsible for tax and shipping."],
+    ["Use `share: true` for public drafts.", "Use `share: true` for private drafts."],
+    ["`alpha` takes precedence over `beta`.", "`beta` takes precedence over `alpha`."],
+    ["Set `COPY=1` for shared assets. Use `0` when the project owns every asset.", "Set `COPY=1` when the project owns every asset."]
+  ]) {
+    assert(text && wrong);
+    assert.equal(formatGeneratedAnswer(wrong, [{ ...first, content: text }], "stop", "", "prose").ok, false, wrong);
+  }
+});
+
+test("unrelated warnings do not reject valid setup instructions", () => {
+  const first = sources[0];
+  assert(first);
+  const docs = [{ ...first, content: "Configure Pages to use GitHub Actions. The workflow does not need a cleanup step." }];
+  const answer = formatGeneratedAnswer("Sure. You need to configure Pages to use GitHub Actions.", docs, "stop", "", "prose");
+  assert(answer.ok);
+  assert.equal(answer.answer, "You need to configure Pages to use GitHub Actions. [Source 1]");
+});
+
+test("a sentence starting with an inline identifier gets its own citation", () => {
+  const first = sources[0];
+  assert(first);
+  const docs = [{ ...first, content: "The service manages tax." }, { ...first, id:"store", content: "`shop` adds checkout controls." }];
+  const answer = formatGeneratedAnswer("The service manages tax. `shop` adds checkout controls.", docs, "stop", "", "prose");
+  assert(answer.ok);
+  assert.equal(answer.answer, "The service manages tax. [Source 1] `shop` adds checkout controls. [Source 2]");
+});
