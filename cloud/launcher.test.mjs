@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { launcher, siteRoot } from "./launcher.mjs";
 import { gateway } from "./server.mjs";
@@ -32,10 +33,18 @@ test("only the local tab can attach sites and each ticket and session are bound 
   });
   const login = frame => request("/chatgpt/login?" + new URLSearchParams({ channel: randomUUID(), frame }));
   assert.equal((await open(site, "https://docs.example.com")).status, 403);
-  assert.equal((await login(site + "__smgen-assistant/frame.html")).status, 403);
+  const stale = await login(site + "__smgen-assistant/frame.html");
+  assert.equal(stale.status, 403);
+  assert.match(stale.headers.get("content-type"), /^text\/html/);
+  assert.match(await stale.text(), /Open it again from the local launcher/);
   const first = await (await open(site)).json();
   const second = await (await open("https://docs.example.com/two/")).json();
   const third = await (await open("https://internal.example.net/")).json();
+  const malformed = await request("/chatgpt/login?" + new URLSearchParams({ channel: "private-value", frame: first.frame }));
+  assert.equal(malformed.status, 400);
+  const message = await malformed.text();
+  assert.match(message, /sign-in link is incomplete/);
+  assert.doesNotMatch(message, /private-value/);
   const started = await login(first.frame);
   assert.equal(started.status, 303);
   const callback = await request(started.headers.get("location"), {
@@ -57,4 +66,13 @@ test("only the local tab can attach sites and each ticket and session are bound 
   assert.equal((await post("logout", second, session)).status, 401);
   assert.equal((await post("answer", third, session)).status, 401);
   assert.equal((await post("logout", first, session)).status, 200);
+});
+
+test("the Node launcher can generate a sign-in secret without a global Web Crypto binding", () => {
+  const script = `
+    delete globalThis.crypto;
+    const { secret } = await import(${JSON.stringify(new URL("./providers.mjs", import.meta.url).href)});
+    if (secret().length !== 43 || !globalThis.crypto.subtle) throw Error("Missing Web Crypto");
+  `;
+  execFileSync(process.execPath, ["--input-type=module", "--eval", script]);
 });

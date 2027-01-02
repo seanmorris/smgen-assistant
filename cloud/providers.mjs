@@ -1,9 +1,13 @@
 // Only the Node service imports this module. Keep provider credentials out of the site build.
 import { checked, identity } from "./oidc.mjs";
 export { secret } from "./oidc.mjs";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+// Some Node builds expose Web Crypto only through node:crypto. Both the
+// shared OIDC code and jose use the standard global in this process.
+globalThis.crypto ??= webcrypto;
 
 const resource = "https://api.openai.com/v1";
 const digest = value => createHash("sha256").update(value).digest("base64url");
@@ -37,12 +41,19 @@ export async function makeProvider(id, origin, env, fetcher = fetch, keySet) {
   if (id !== "chatgpt" || !env.CHATGPT_PLAN_DIR || !origin.startsWith("http://127.0.0.1:"))
     throw new Error("ChatGPT plan access requires a loopback listener");
   const registrationInfo = await registration(env.CHATGPT_PLAN_DIR);
-  const auth = await identity(id, origin, { registrationInfo }, fetcher, keySet);
+  // Start the loopback listener even if discovery is temporarily offline.
+  let auth;
   const model = env.CHATGPT_MODEL;
   return {
-    start: auth.start,
+    async start(tx) {
+      auth ??= identity(id, origin, { registrationInfo }, fetcher, keySet).catch(error => {
+        auth = undefined;
+        throw error;
+      });
+      return (await auth).start(tx);
+    },
     async finish(tx, params) {
-      const { subject, clientId, tokens } = await auth.finish(tx, params);
+      const { subject, clientId, tokens } = await (await auth).finish(tx, params);
       const who = digest(id + ":" + subject);
       const scopes = new Set(String(tokens.scope).split(" "));
       if (!tokens.access_token || !scopes.has("chatgpt.tokens.use.direct") || !scopes.has("resource.invoke")
