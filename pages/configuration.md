@@ -130,7 +130,7 @@ The browser ranks chunks by exact phrases, headings, technical identifiers,
 body terms, term rarity, and the current page. It trims long passages around
 query terms before it builds the prompt.
 
-The model uses a 2,048-token context and reserves 384 tokens for the answer.
+WebLLM uses a 2,048-token context and reserves 384 tokens for the answer.
 The loaded tokenizer measures the complete prompt. Prompt fitting removes old
 question context, lower-ranked sources, and excess source text in that order.
 An oversized question receives an inline validation message.
@@ -154,14 +154,14 @@ boundaries and overlapping pages and output directories.
 
 ## Change Models
 
-The selector lists local models first, followed by Documentation.
+WebLLM models appear first. **Browser AI · Prompt API** appears automatically
+when the browser offers it. **Documentation** works without a download.
 An iPhone, iPad or browser without a compatible GPU starts with Documentation.
-A [personal ChatGPT connection](cloud.html) appears last when configured.
-Set `cloud: false` to disable personal connections, including the launcher.
 
 Changing the selection releases the active engine. WebLLM downloads a
 selected local model on the next question and caches each model separately.
-Only local model selections are saved for future visits.
+The browser remembers your choice. If a saved browser model needs a new
+download, the assistant starts in Documentation until you select it again.
 
 Choose models on the devices that will use the site. The
 [Development](development.html) page describes the device probe and evaluation

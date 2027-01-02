@@ -25,7 +25,7 @@ export { adapterCompatibilityIssue, modelNeedsShaderF16 } from "./model-selectio
  * @returns {import('@mlc-ai/web-llm').AppConfig}
  */
 export function createModelAppConfig(prebuiltConfig) {
-  return { ...prebuiltConfig, useIndexedDBCache: true };
+  return { ...prebuiltConfig, cacheBackend: /** @type {const} */ ("indexeddb") };
 }
 
 /**

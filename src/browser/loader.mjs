@@ -313,7 +313,7 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
       if (loadedConfig?.assetVersion) frameUrl.searchParams.set("v", loadedConfig.assetVersion);
       frame.src = frameUrl.href;
       frame.style.visibility = "hidden";
-      frame.setAttribute("allow", "webgpu");
+      frame.setAttribute("allow", "webgpu; language-model");
       const resize = document.createElement("button");
       resize.type = "button";
       resize.className = "smgen-assistant-resize";
@@ -353,31 +353,12 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
   window.visualViewport?.addEventListener("resize", updateViewport);
   window.visualViewport?.addEventListener("scroll", updateViewport);
   updateViewport();
-  // The user's launcher offers a channel only to tabs it opened. The site
-  // itself never probes local ports or makes insecure requests from HTTPS.
-  let frameReady = false;
-  let connected = false;
   window.addEventListener("message", (event) => {
-    if (event.origin === "http://127.0.0.1:8790" && event.data?.type === "smgen-assistant:offer") {
-      const target = new URL("frame.html", assetBase).href;
-      if (connected || !loadedConfig || loadedConfig.personalChatGPT === false ||
-          event.data.frame !== target || !event.source || !("postMessage" in event.source)) return;
-      if (!frame) { void open(); return; }
-      if (!frameReady || !frame.contentWindow) return;
-      const channel = new MessageChannel();
-      const message = { type: "smgen-assistant:connect", frame: target };
-      const launcher = /** @type {Window} */ (event.source);
-      launcher.postMessage(message, event.origin, [channel.port1]);
-      frame.contentWindow.postMessage(message, expectedOrigin, [channel.port2]);
-      connected = true;
-      return;
-    }
     if (event.origin !== expectedOrigin || typeof event.data !== "object" || event.data === null) return;
     const sourceMatches = event.source === frame?.contentWindow;
     const channelMatches = event.data.channelId === messageChannelId;
     if (!sourceMatches && !channelMatches) return;
     if (event.data.type === "smgen-assistant:ready") {
-      frameReady = true;
       sendContext();
       sendLayout();
       syncTheme();

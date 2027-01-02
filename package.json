@@ -24,22 +24,11 @@
     "smgen-assistant": "bin/smgen-assistant.mjs"
   },
   "smgen": {
-    "plugin": "smgen.plugin.yaml",
-    "cloudflare": {
-      "worker": "cloud/wrangler.toml.example"
-    }
+    "plugin": "smgen.plugin.yaml"
   },
   "files": [
     "bin",
     "dist",
-    "cloud/oidc.mjs",
-    "cloud/worker.mjs",
-    "cloud/wrangler.toml.example",
-    "cloud/server.mjs",
-    "cloud/launcher.mjs",
-    "cloud/launcher.js",
-    "cloud/providers.mjs",
-    "cloud/README.md",
     "smgen.plugin.yaml",
     "README.md",
     "LICENSE",
@@ -49,18 +38,16 @@
     "build": "node scripts/build.mjs",
     "site": "bash scripts/build-site.sh",
     "dev": "npm run build && bash scripts/run-smgen.sh watch",
-    "chatgpt": "node bin/smgen-assistant.mjs chatgpt",
     "clean": "node scripts/build.mjs --clean",
     "eval": "node eval/run.mjs",
     "lint": "eslint .",
-    "test": "npm run build && node --test test/*.test.mjs cloud/*.test.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm test",
     "prepare": "npm run build",
     "prepack": "npm run check"
   },
   "dependencies": {
-    "jose": "6.3.1",
     "yaml": "2.9.1"
   },
   "devDependencies": {

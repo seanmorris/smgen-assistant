@@ -132,6 +132,12 @@ function scoreChunk(chunk, query, terms, currentUrl, intents) {
   if (/\b(?:what is|what does|what.*for|why (?:use|would)|tell me about)\b/u.test(exact) && /^(?:smgen|overview|introduction)$/u.test(heading)) {
     score += 48;
   }
+  // Prefer an annotated introduction over a generated API symbol with the same name.
+  if (/\b(?:what (?:is|does)|what.*for|tell me about)\b/u.test(exact)
+    && /^(?:getting started|introduction|overview)$/u.test(heading)
+    && chunk.intents?.includes("what") && /\bsmgen\b/u.test(exact) && /\bsmgen\b/u.test(content)) {
+    score += 64;
+  }
   if (/\b(?:where|which).*(?:put|store|write).*(?:content|page|pages|words)\b/u.test(exact) && /(?:^| > )writing pages$/u.test(heading)) {
     score += 48;
   }
@@ -156,8 +162,10 @@ function scoreChunk(chunk, query, terms, currentUrl, intents) {
   if (/\b(?:plugin|bulk|include|exclude|selector|where)\b/u.test(exact) && /menu plugins$/u.test(heading)) {
     score += 80;
   }
-  if (/\b(?:archive|blogger|timeline)\b/u.test(exact) && /\b(?:calendar|date|month|year)\b/u.test(exact) && /timeline menus$/u.test(heading)) {
-    score += 80;
+  if (/\b(?:archive|blogger|timeline)\b/u.test(exact) && /\b(?:calendar|dates?|months?|years?)\b/u.test(exact)) {
+    if (/timeline menus$/u.test(heading) || /\btimeline\b/u.test(keywords)) score += 96;
+    else if (content.includes("smgen-timeline")) score += 60;
+    else if (!/\b(?:archive|timeline|calendar)\b/u.test(heading + " " + content)) score *= 0.2;
   }
   if (/\b(?:rss|feeds?)\b/u.test(exact) && /\b(?:article|frontmatter|membership|page|publish|releases?)\b/u.test(exact) && /select pages$/u.test(heading)) {
     score += 96;

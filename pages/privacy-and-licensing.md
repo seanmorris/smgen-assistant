@@ -13,15 +13,12 @@ menus:
 The assistant retrieves documentation in the browser. Local models and
 Documentation mode keep questions, excerpts and answers on the device.
 
-## Sharing with OpenAI
-
-The optional [personal ChatGPT connection](cloud.html) requires explicit
-sign-in. Pressing **Ask** sends the current question and matching passages
-through a listener on your computer to OpenAI. Earlier messages stay in
-the browser. Use only documentation you are authorized to share externally.
+The browser manages downloads and updates for its built-in Prompt API model.
+The assistant creates a fresh session for each question and releases it after
+the answer or cancellation.
 
 The frame keeps the conversation in this tab's session storage.
-**New chat** clears the conversation. **Sign out** ends the Assistant session.
+**New chat** clears the conversation.
 
 ## Local model storage
 

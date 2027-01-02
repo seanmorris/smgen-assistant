@@ -452,8 +452,9 @@ test("multiple configured models use a persistent deferred picker", async () => 
   const frameSource = await readFile(new URL("../src/browser/frame.mjs", import.meta.url), "utf8");
   const frameHtml = await readFile(new URL("../src/browser/frame.html", import.meta.url), "utf8");
   assert.match(frameHtml, /<select id="model-select"><\/select>/u);
-  assert.match(frameSource, /modelSelectElement\.replaceChildren\(local\)[\s\S]*modelSelectElement\.append\(cloud\)/u);
-  assert.match(frameSource, /localStorage\.setItem\(modelKey, nextModel\.id\)/u);
+  assert.match(frameSource, /await promptAvailability\(\)/u);
+  assert.doesNotMatch(frameHtml, /cloud-panel/u);
+  assert.match(frameSource, /localStorage\.setItem\(modelKey, modelSelectElement\.value\)/u);
   assert.match(frameSource, /await module\.releaseAssistantEngine\(previousEngine\)/u);
   assert.match(frameSource, /model: selectedModel/u);
 });
@@ -527,7 +528,7 @@ test("model artifacts use large-file storage without Cache.add", () => {
       model_lib: "https://example.test/v0_2_48/Qwen2-0.5B-Instruct-q4f32_1-webgpu.wasm"
     }]
   });
-  assert.equal(appConfig.useIndexedDBCache, true);
+  assert.equal(appConfig.cacheBackend, "indexeddb");
   const model = appConfig.model_list.find((/** @type {import('@mlc-ai/web-llm').ModelRecord} */ record) => (
     record.model_id === "Qwen2.5-Coder-0.5B-Instruct-q4f32_1-MLC"
   ));

@@ -1,6 +1,6 @@
 # smgen-assistant
 
-smgen-assistant adds a local AI documentation assistant to an [SMGen](https://seanmorris.github.io/smgen/) site. It builds a static search corpus from the site's Markdown and runs [WebLLM](https://github.com/mlc-ai/web-llm) in the visitor's browser.
+smgen-assistant adds a local AI documentation assistant to an [SMGen](https://seanmorris.github.io/smgen/) site. It builds a static search corpus from the site's Markdown and uses [WebLLM](https://github.com/mlc-ai/web-llm) or the browser’s built-in language model.
 
 The [hosted documentation](https://seanmorris.github.io/smgen-assistant/) covers installation, configuration, content preparation, browser behavior, deployment, and development.
 
@@ -10,11 +10,11 @@ The launcher loads the configuration. Opening the assistant loads its frame and 
 
 Local models appear first. **Documentation** answers with excerpts and links without a model download. These options work on static sites with no account or inference service.
 
-The optional [personal ChatGPT integration](cloud/README.md) uses OAuth on a reader's own computer. It requires an eligible account and a local callback listener. Answers appear in the same conversation. Run `npm run chatgpt` from this checkout and open [the launcher](http://127.0.0.1:8790/) to connect a trusted site. No site registration or hosted inference service is needed for this personal setup.
+**Browser AI · Prompt API** appears when the browser reports an available or downloadable on-device model. Choose it and ask a question to use it in the same chat. A download label tells you when the browser needs model files. Opening the panel or changing the selection never starts a download.
 
 ## Requirements
 
-The build requires Node.js 20 or newer. Only local model generation requires WebGPU.
+The build requires Node.js 20 or newer. Only WebLLM requires WebGPU.
 
 The default model is `Qwen2.5-1.5B-Instruct-q4f32_1-MLC`. Its current estimate is an 880 MB download and 1,889 MB of GPU memory. The f32 build works on WebGPU adapters without the optional `shader-f16` feature. The package pins WebLLM 0.2.86. WebLLM stores model artifacts in IndexedDB to avoid Cache API failures on redirected model shards.
 
@@ -219,7 +219,7 @@ modest ranking boost without excluding passages marked for another form.
 
 The browser ranks chunks with exact phrase, title, heading, technical identifier, body, term rarity, and current-page matches. It favors useful passages from more than one page, then keeps the summary and query-relevant paragraphs from long passages. Each retrieval receives at most `retrieval.maxChunks` chunks and `retrieval.maxCharacters` formatted characters. The default is two chunks so small models can distinguish the strongest passages.
 
-Local models use a compact prompt that asks for one to four short bullets. ChatGPT answers in conversational paragraphs and can use lists for requested items or ordered steps. The browser checks each ChatGPT sentence against the selected documentation, groups consecutive citations to the same source within a paragraph and links to the matching section. Both modes preserve technical literals. A local follow-up can include the latest earlier question for context. ChatGPT receives only the current question and the selected passages. Neither mode sends prior model answers.
+Models answer directly in prose and can use lists for steps. The browser checks sentences against the selected documentation, groups consecutive citations to the same source within a paragraph and links to the matching section. A follow-up can include the latest relevant question for context. Prior model answers stay out of the prompt.
 
 The frame holds generated text until it can check the complete answer. It validates the cited Markdown without compiling a grammar in the visitor's browser. It rejects an answer that stops at the token limit, repeats itself, omits concrete topics from the question, loses contact with the cited topic, or introduces a technical literal absent from the cited passage. Ordinary prose can use different wording. If validation fails, it ranks exact lines, adjacent lists, and relevant YAML or command examples against the question, then links the result to its documented sections. The complete excerpts remain available in a folded panel.
 
@@ -237,7 +237,7 @@ WebLLM runs in a dedicated worker so generation cannot block the page. A new ass
 
 ## Privacy and output safety
 
-In local modes, questions, passages and answers stay in the browser. WebLLM downloads model artifacts from the locations in its model configuration. With personal ChatGPT enabled, pressing **Ask** after sign-in sends the current question and matching documentation passages to OpenAI.
+Questions, retrieved passages and answers stay on the device. WebLLM downloads model artifacts from the locations in its model configuration. The browser manages its own Prompt API model and its storage.
 
 Assistant output supports headings, paragraphs, lists, block quotes, emphasis, code, and links. The renderer creates DOM nodes directly. It treats raw HTML as text and rejects executable URL schemes. Clicking a source is the only action that changes the host page. The assistant has no tools for network browsing, code execution, or page mutation.
 
