@@ -10,34 +10,23 @@ menus:
 
 # Browser Runtime
 
-The initial page loads one small script. The loader checks the browser before it
-adds the launcher, and it defers the larger runtime until the visitor opens the
-panel.
+The initial page loads a small script and the assistant configuration.
 
-## Loading Sequence
+## Loading sequence
 
-Browsers using generated answers perform these steps in order:
-
-1. Load `loader.js` from the generated assistant directory.
-2. Fetch `config.json`.
-3. Request a WebGPU adapter.
-4. Compare every configured model with the adapter features, buffer limits, and
-   reported system memory.
-5. Add the lotus launcher when at least one model is compatible.
-6. Create the assistant iframe after the visitor opens the launcher.
-7. Load the corpus and frame script inside the iframe.
-8. Load WebLLM and start the model download after the first question.
-
-An unsupported device does not receive an inactive button. The loader remains
-hidden and does not create the iframe.
+1. The loader fetches `config.json` and shows the lotus launcher.
+2. Opening the launcher loads the iframe and corpus. The frame checks WebGPU
+   features and memory before recommending a local model.
+3. Without a compatible model, the frame selects Documentation. Cloud
+   choices always follow the local options.
+4. WebLLM starts only when the visitor asks a question with a local model.
+   [Cloud sign-in](cloud.html) works independently of WebGPU.
 
 ### iPhone and iPad
 
-iPhone and iPad browsers use documentation excerpts with source links. The
-launcher appears after loading the configuration, without requesting WebGPU.
-Opening it loads the frame and corpus. Questions use local keyword retrieval
-without downloading a model. Saved model choices are ignored, and the model
-picker is hidden.
+On iPhone and iPad the frame skips GPU detection entirely. It ignores saved
+model choices and uses excerpts with source links. The picker remains
+available when cloud options are enabled.
 
 This conservative default avoids starting a model on devices where adapter
 limits do not establish that a browser tab has enough memory. It also applies
@@ -106,10 +95,9 @@ before it starts an engine. Model artifacts remain in IndexedDB.
 
 ### The launcher is missing
 
-Check `loader.js` and `config.json` in the Network panel. If both return 200,
-inspect `navigator.gpu` and the configured model requirements. A missing
-launcher is expected when WebGPU is unavailable or every model is incompatible,
-except on iPhone and iPad, where documentation answers do not require WebGPU.
+Check `loader.js` and `config.json` in the Network panel. The configuration
+must contain at least one local model. A missing GPU leaves the launcher
+available for documentation search.
 
 ### An f16 shader fails to compile
 

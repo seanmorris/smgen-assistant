@@ -92,13 +92,18 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 .model-choice label { flex: none; font-weight: 700; }
 .model-choice select { background: transparent; border: 0; color: inherit; font-size: inherit; min-width: 0; padding: .1rem 1.35rem .1rem .15rem; text-overflow: ellipsis; width: 100%; }
 .model-choice select:focus { color: var(--text); }
-.model-choice option { background: var(--surface); color: var(--text); }
+.model-choice optgroup, .model-choice option { background: var(--surface); color: var(--text); }
 .model-choice option:disabled { color: var(--muted); }
 #model-note { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-choice:not([hidden]) + #model-note { display: none; }
 #character-count { flex: none; }
 .visually-hidden { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 
+#cloud-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--muted); max-height: 30dvh; overflow: auto; }
+#cloud-notice { flex: 1 1 12rem; overflow-wrap: anywhere; }
+#cloud-account { min-height: 2.5rem; }
+#cloud-account.secondary { padding-inline: .55rem; }
+.composer .actions #submit { width: auto; }
 @media (max-width: 23rem) {
   .text-button { font-size: 0; }
   .text-button::before { content: "+"; font-size: 1.25rem; }
@@ -123,3 +128,12 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 
 @media (prefers-reduced-motion: no-preference) { .messages { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .messages { scroll-behavior: auto; } }
+
+.cloud-review { width: min(36rem, 96vw); max-width: 96vw; height: min(38rem, 94dvh); max-height: 94dvh; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: .65rem; padding: .9rem; }
+.cloud-review[open] { display: flex; flex-direction: column; gap: .65rem; }
+.cloud-review::backdrop { background: #07111b99; }
+.cloud-review header, .cloud-review footer { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.cloud-review p, .cloud-review [role=status] { color: var(--muted); font-size: .85rem; margin: 0; }
+.cloud-review textarea { flex: 1; min-height: 4rem; font: 1rem/1.45 ui-monospace, monospace; background: var(--raised); color: inherit; border: 1px solid var(--border); padding: .65rem; resize: none; }
+.cloud-review footer button { border: 0; background: var(--accent); color: var(--accent-text); padding: .7rem; border-radius: .35rem; }
+.cloud-review a, #cloud-panel a { color: var(--accent); }

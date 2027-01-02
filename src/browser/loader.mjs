@@ -1,7 +1,5 @@
 // @ts-check
 
-import { adapterCompatibilityIssue, prefersDocumentationAnswers } from "./model-selection.mjs";
-
 /** @typedef {import('../shared/types.mjs').PublicAssistantConfig} PublicAssistantConfig */
 
 const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_ICON__: string}} */ (globalThis).__SMGEN_ASSISTANT_LOTUS_ICON__;
@@ -24,23 +22,13 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
   /** @type {PublicAssistantConfig | null} */
   let loadedConfig = null;
 
-  /** Check whether this browser can run at least one configured model. */
-  const supportsConfiguredModel = async () => {
-    const documentationOnly = prefersDocumentationAnswers(navigator);
-    if (!documentationOnly && !("gpu" in navigator)) return false;
+  /** Documentation search works on every device. Leave GPU detection to the opened frame. */
+  const loadConfiguration = async () => {
     try {
-      const [response, adapter] = await Promise.all([
-        fetch(new URL("config.json", assetBase), { cache: "no-cache", credentials: "same-origin" }),
-        documentationOnly ? null : navigator.gpu.requestAdapter({ powerPreference: "high-performance" })
-      ]);
+      const response = await fetch(new URL("config.json", assetBase), { cache: "no-cache", credentials: "same-origin" });
       if (!response.ok) return false;
-      const config = /** @type {PublicAssistantConfig} */ (await response.json());
-      loadedConfig = config;
-      if (documentationOnly) return true;
-      if (!adapter) return false;
-      const models = Array.isArray(config.models) && config.models.length ? config.models : [config.model];
-      const deviceMemoryGB = /** @type {Navigator & {deviceMemory?: number}} */ (navigator).deviceMemory ?? null;
-      return models.some((model) => model && adapterCompatibilityIssue(adapter, model, deviceMemoryGB) === null);
+      loadedConfig = /** @type {PublicAssistantConfig} */ (await response.json());
+      return Boolean(loadedConfig?.model || loadedConfig?.models?.length);
     } catch {
       return false;
     }
@@ -391,7 +379,7 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
   }
   darkPreference?.addEventListener?.("change", syncTheme);
   void (async () => {
-    if (!await supportsConfiguredModel()) return;
+    if (!await loadConfiguration()) return;
     button.hidden = false;
     syncTheme();
     if (restoreOpenState()) await open();

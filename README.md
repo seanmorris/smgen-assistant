@@ -4,13 +4,17 @@ smgen-assistant adds a local AI documentation assistant to an [SMGen](https://se
 
 The [hosted documentation](https://seanmorris.github.io/smgen-assistant/) covers installation, configuration, content preparation, browser behavior, deployment, and development.
 
-The initial page loads one small script and fetches the generated configuration. On desktop browsers it checks the WebGPU adapter before showing the launcher. The frame and corpus wait until the visitor opens the assistant; the first question loads the model and continues when it is ready.
+The launcher loads the configuration. Opening the assistant loads its frame and documentation. The first question for a local model starts its download. iPhone, iPad and browsers without a compatible GPU start with documentation search and source links.
 
-iPhone and iPad browsers use matching documentation excerpts with source links instead of loading a language model. This mode ignores saved model selections and uses a greeting that does not promise a download. It is a conservative default: GPU feature support and a model's download size do not establish that a mobile browser tab has enough memory for generation. The panel follows the visible viewport when the on-screen keyboard opens.
+## Cloud choices
+
+Local models appear first in the picker. Documentation works without a model. ChatGPT, Claude and Gemini follow at the bottom. No cloud option is selected automatically.
+
+A static site lets readers review a prompt, copy it and open their chosen provider. To offer sign-in and answers inside the panel, configure [the optional cloud service](cloud/README.md). It supports site-funded API access after provider sign-in and a personal loopback service for eligible ChatGPT plans. Set `cloud: false` to disable both options.
 
 ## Requirements
 
-The build requires Node.js 20 or newer. Generated answers require a browser with WebGPU. Documentation answers on iPhone and iPad do not require WebGPU.
+The build requires Node.js 20 or newer. Only local model generation requires WebGPU.
 
 The default model is `Qwen2.5-1.5B-Instruct-q4f32_1-MLC`. Its current estimate is an 880 MB download and 1,889 MB of GPU memory. The f32 build works on WebGPU adapters without the optional `shader-f16` feature. The package pins WebLLM 0.2.86. WebLLM stores model artifacts in IndexedDB to avoid Cache API failures on redirected model shards.
 
@@ -223,7 +227,7 @@ The browser loads the full corpus when the visitor opens the assistant. A few me
 
 ## Loading and browser isolation
 
-`loader.js` derives its asset path from its own script URL, so root and nested `BASE_URL` deployments use the same output. It shows the launcher only when the adapter can run at least one configured model. It creates the iframe only after activation. An open assistant returns after an ordinary static page navigation through tab-scoped state.
+`loader.js` derives its asset path from its own script URL, so root and nested `BASE_URL` deployments use the same output. It shows the launcher after reading the site configuration. It creates the iframe only after activation. An open assistant returns after an ordinary static page navigation through tab-scoped state.
 
 Visitors can resize the panel with its upper-left handle or the handle's arrow-key controls. The expand button fills the space above the launcher and restores the previous size. The custom size persists for the assistant path. Small screens use the available space above the launcher.
 
@@ -233,7 +237,7 @@ WebLLM runs in a dedicated worker so generation cannot block the page. A new ass
 
 ## Privacy and output safety
 
-Questions, retrieved documentation, and generated answers stay in the browser. WebLLM downloads model artifacts from the locations in its model configuration. smgen-assistant does not send questions to an application server.
+In local modes, questions, passages and answers stay in the browser. WebLLM downloads model artifacts from the locations in its model configuration. Cloud mode sends the current question and matching passages to the configured service and provider only after sign-in and Ask. The copy-and-paste option leaves sending up to the reader.
 
 Assistant output supports headings, paragraphs, lists, block quotes, emphasis, code, and links. The renderer creates DOM nodes directly. It treats raw HTML as text and rejects executable URL schemes. Clicking a source is the only action that changes the host page. The assistant has no tools for network browsing, code execution, or page mutation.
 

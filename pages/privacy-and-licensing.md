@@ -10,22 +10,25 @@ menus:
 
 # Privacy and Licensing
 
-smgen-assistant has no application server. The published site provides static
-files, and the visitor's browser performs retrieval and model inference.
+The assistant retrieves documentation in the browser. Local models and
+Documentation mode keep questions, excerpts and answers on the device.
 
-## Keep Questions Private
+## Sharing with a cloud provider
 
-Questions stay private because smgen-assistant performs retrieval and model
-inference in the visitor's browser. It does not send questions, retrieved
-passages, or generated answers to an author-operated API.
+Cloud choices are optional and never selected automatically. In the static
+version, readers review and copy a prompt. They decide what to paste into
+the provider's site. Opening the link sends no prompt.
 
-The following data remains in the browser:
+With [cloud sign-in](cloud.html), the service verifies the reader’s identity.
+**Ask** sends the current question and matching passages, including their
+public source URLs, to the configured service and provider. Prior turns and
+the full corpus stay in the browser. Provider data policies apply.
 
-- the visitor's questions
-- retrieved documentation passages
-- generated answers
-- the saved conversation
-- model and panel preferences
+The frame keeps conversation history in tab storage. **New chat** clears it.
+**Sign out** ends the assistant's cloud session independently of the
+provider's own login.
+
+## Local model storage
 
 WebLLM downloads runtime and model artifacts from the locations in its model
 configuration. The browser may retain those files in IndexedDB.

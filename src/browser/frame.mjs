@@ -1,8 +1,10 @@
 // @ts-check
 
+import { providers } from "../shared/cloud.mjs";
+import { callService, finishSignIn, reviewPrompt, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
-import { fitPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
+import { fitPrompt, promptMessages, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
 import { adapterCompatibilityIssue, buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "./model-selection.mjs";
 import { renderMarkdown } from "./render.mjs";
 
@@ -31,7 +33,7 @@ import { renderMarkdown } from "./render.mjs";
 const assetBase = new URL("./", import.meta.url);
 const evaluationMode = new URL(location.href).searchParams.get("evaluation") === "1";
 const deviceMemoryGB = /** @type {Navigator & {deviceMemory?: number}} */ (navigator).deviceMemory ?? null;
-const documentationOnly = prefersDocumentationAnswers(navigator);
+const skipGpu = prefersDocumentationAnswers(navigator);
 const documentationNote = "Answers come directly from this site's documentation. No AI model download.";
 let transcriptKey = `smgen-assistant:transcript:v3:${assetBase.pathname}`;
 let modelKey = `smgen-assistant:model:${assetBase.pathname}`;
@@ -61,8 +63,17 @@ let models = [];
 let selectedModel = null;
 /** @type {AssistantModel | null} */
 let recommendedModel = null;
-/** @type {GPUAdapter | null} */
-let gpuAdapter = null;
+const cloudPanel = /** @type {HTMLElement} */ (document.querySelector("#cloud-panel"));
+const cloudNotice = /** @type {HTMLElement} */ (document.querySelector("#cloud-notice"));
+const accountButton = /** @type {HTMLButtonElement} */ (document.querySelector("#cloud-account"));
+/** @type {typeof providers[number] | undefined} */
+let provider;
+let endpoint = "";
+let session = "";
+let usesPlan = false;
+let cloudModel = "";
+/** @type {AbortController | null} */
+let login = null;
 /** @type {MLCEngineInterface | null} */
 let engine = null;
 /** @type {AbortController | null} */
@@ -273,10 +284,15 @@ function showRetry(article, question, message) {
   retry.type = "button";
   retry.className = "retry";
   retry.textContent = "Try again";
+  const mode = modelSelectElement.value;
   retry.addEventListener("click", () => {
+    if (generation || mode !== modelSelectElement.value || (endpoint && !session)) {
+      liveStatusElement.textContent = "Return to the original model and sign in if needed before retrying.";
+      return;
+    }
     article.remove();
     void askQuestion(question);
-  }, { once: true });
+  });
   article.replaceChildren(paragraph, retry);
   scrollToBottom();
 }
@@ -287,9 +303,10 @@ function showRetry(article, question, message) {
  * @param {boolean} working
  */
 function setWorking(working) {
-  questionElement.disabled = working || !config || (!documentationOnly && (!gpuAdapter || !selectedModel));
-  submitButton.disabled = questionElement.disabled;
-  modelSelectElement.disabled = working || !config || !gpuAdapter || !selectedModel;
+  questionElement.disabled = working || !config;
+  submitButton.disabled = questionElement.disabled || Boolean(endpoint && !session);
+  accountButton.disabled = working;
+  modelSelectElement.disabled = working || !config;
   submitButton.hidden = Boolean(generation);
   cancelButton.hidden = !generation;
 }
@@ -328,26 +345,20 @@ function modelNote(model, ready = false) {
 function configureModelPicker(adapter) {
   if (!config) return;
   models = Array.isArray(config.models) && config.models.length ? config.models : [config.model];
-  if (documentationOnly) {
-    selectedModel = null;
-    recommendedModel = null;
-    modelChoiceElement.hidden = true;
-    modelSelectElement.replaceChildren();
-    modelNoteElement.textContent = documentationNote;
-    return;
-  }
   recommendedModel = adapter ? recommendModel(adapter, models, deviceMemoryGB) : null;
   let stored = "";
   try {
     stored = localStorage.getItem(modelKey) ?? "";
   } catch {}
   const storedModel = models.find(({ id }) => id === stored);
-  selectedModel = storedModel && (!adapter || adapterCompatibilityIssue(adapter, storedModel, deviceMemoryGB) === null)
-    ? storedModel
-    : (recommendedModel ?? (adapter ? null : (models[0] ?? null)));
-  modelSelectElement.replaceChildren();
+  selectedModel = storedModel && adapter && adapterCompatibilityIssue(adapter, storedModel, deviceMemoryGB) === null
+    ? storedModel : recommendedModel;
+  const local = document.createElement("optgroup");
+  local.label = "On this device";
+  const cloud = document.createElement("optgroup");
+  cloud.label = "Cloud";
   for (const model of models) {
-    const issue = adapter ? adapterCompatibilityIssue(adapter, model, deviceMemoryGB) : null;
+    const issue = adapter ? adapterCompatibilityIssue(adapter, model, deviceMemoryGB) : "Local AI unavailable on this device.";
     const option = document.createElement("option");
     option.value = model.id;
     option.disabled = issue !== null;
@@ -355,12 +366,81 @@ function configureModelPicker(adapter) {
     const state = issue ? " · Unavailable" : (model.id === recommendedModel?.id ? " · Recommended" : "");
     option.textContent = `${model.label}${estimate}${state}`;
     if (issue) option.title = issue;
-    modelSelectElement.append(option);
+    local.append(option);
   }
-  modelSelectElement.value = selectedModel?.id ?? "";
-  modelChoiceElement.hidden = models.length < 2;
-  if (selectedModel) modelNoteElement.textContent = modelNote(selectedModel);
+  local.append(new Option("Documentation · No download", "smgen:docs"));
+  modelSelectElement.replaceChildren(local);
+  for (const choice of providers) {
+    const service = config.cloud?.[choice.id];
+    if (service) cloud.append(new Option(choice.name + (service === "handoff" ? " ↗" : ""), "smgen:" + choice.id));
+  }
+  if (cloud.children.length) modelSelectElement.append(cloud);
+  modelSelectElement.value = selectedModel?.id ?? "smgen:docs";
+  modelChoiceElement.hidden = !adapter && !cloud.children.length;
+  modelNoteElement.textContent = selectedModel ? modelNote(selectedModel) : documentationNote;
 }
+
+/** State exactly what pressing Ask will share. Selecting a provider never starts sign-in. */
+function updateCloudPanel() {
+  cloudPanel.hidden = !provider;
+  submitButton.textContent = provider && !endpoint ? "Review" : "Ask";
+  if (!provider) return;
+  accountButton.hidden = !endpoint;
+  accountButton.classList.toggle("secondary", Boolean(session || login));
+  accountButton.textContent = login ? "Cancel" : session ? "Sign out" :
+    "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name);
+  cloudNotice.textContent = !endpoint
+    ? "Review a prompt to paste into " + provider.name + ". Nothing is sent automatically."
+    : login ? "Complete sign-in in the new tab."
+    : "Ask shares your question and matching excerpts with " + provider.name + " via " + new URL(endpoint).host + "." +
+      (!session ? "" : usesPlan ? " Using your ChatGPT plan. " : " Site pays for API usage.");
+  if (session && usesPlan) {
+    const manage = document.createElement("a");
+    manage.textContent = "Manage usage";
+    manage.href = "https://chatgpt.com/settings/usage";
+    manage.target = "_blank";
+    manage.rel = "noopener noreferrer";
+    cloudNotice.append(manage);
+  }
+  statusElement.textContent = provider.name + " · " + (session && cloudModel ? cloudModel : "Cloud");
+}
+
+/** Forget this frame's session before switching providers, even when the service is offline. */
+function disconnect() {
+  login?.abort();
+  login = null;
+  if (session) void callService(endpoint + "/logout", session, {}).catch(() => {});
+  session = "";
+}
+
+accountButton.addEventListener("click", async () => {
+  if (generation || !endpoint) return;
+  if (session || login) {
+    disconnect();
+    updateCloudPanel();
+    setWorking(false);
+    return;
+  }
+  const attempt = new AbortController();
+  login = attempt;
+  updateCloudPanel();
+  try {
+    const handle = await signIn(endpoint, attempt.signal);
+    if (attempt.signal.aborted) return;
+    session = handle.session;
+    usesPlan = handle.plan;
+    cloudModel = handle.model;
+    login = null;
+    updateCloudPanel();
+    setWorking(false);
+    questionElement.focus();
+  } catch (error) {
+    if (attempt.signal.aborted) return;
+    login = null;
+    updateCloudPanel();
+    cloudNotice.textContent = error instanceof Error ? error.message : "Sign-in failed. Try again.";
+  }
+});
 
 /**
  * Start WebLLM on the first question and report progress in the conversation.
@@ -413,7 +493,8 @@ async function ensureEngine(activity) {
 async function changeModel() {
   if (!config || generation) return;
   const nextModel = models.find(({ id }) => id === modelSelectElement.value);
-  if (!nextModel || nextModel.id === selectedModel?.id) return;
+  if (modelSelectElement.selectedOptions[0]?.disabled) return;
+  disconnect();
   setWorking(true);
   const previousEngine = engine;
   engine = null;
@@ -425,13 +506,17 @@ async function changeModel() {
   } catch (error) {
     console.warn("smgen-assistant: previous model did not release cleanly", error);
   } finally {
-    selectedModel = nextModel;
-    try {
-      localStorage.setItem(modelKey, nextModel.id);
-    } catch {}
-    modelNoteElement.textContent = modelNote(nextModel);
-    statusElement.textContent = "Starts with your first question";
-    liveStatusElement.textContent = `${nextModel.label} selected.`;
+    selectedModel = nextModel ?? null;
+    provider = providers.find((choice) => modelSelectElement.value === "smgen:" + choice.id);
+    const service = provider && config.cloud?.[provider.id];
+    endpoint = provider && service && service !== "handoff" ? service + "/" + provider.id : "";
+    if (nextModel) {
+      try { localStorage.setItem(modelKey, nextModel.id); } catch {}
+    }
+    updateCloudPanel();
+    modelNoteElement.textContent = nextModel ? modelNote(nextModel) : documentationNote;
+    statusElement.textContent = nextModel ? "Starts with your first question" : provider ? provider.name + " · Cloud" : "Documentation";
+    liveStatusElement.textContent = (nextModel?.label ?? provider?.name ?? "Documentation") + " selected.";
     setWorking(false);
     questionElement.focus();
   }
@@ -500,7 +585,7 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
     ? { name: error.name, message: error.message }
     : { name: "Error", message: String(error) };
   reportEvaluation({
-    modelId: selectedModel?.id ?? "",
+    modelId: selectedModel?.id ?? provider?.id ?? "",
     question,
     retrievedSources: sourceLinks(retrieved),
     fittedSources: sourceLinks(fitted),
@@ -523,12 +608,12 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
 }
 
 /**
- * Ask the local model one question.
+ * Retrieve passages locally before answering in the explicitly selected mode.
  *
  * @param {string} [suppliedQuestion]
  */
 async function askQuestion(suppliedQuestion) {
-  if (!config || !corpus || generation) return;
+  if (!config || !corpus || generation || (endpoint && !session)) return;
   const question = (suppliedQuestion ?? questionElement.value).trim();
   const startedAt = performance.now();
   if (!question) return;
@@ -538,6 +623,16 @@ async function askQuestion(suppliedQuestion) {
     return;
   }
   questionElement.setCustomValidity("");
+  // A cloud question never inherits an earlier question, even when switching mid-conversation.
+  const previousQuestion = provider ? "" : previousUserQuestion(question);
+  const retrieved = retrieveChunks(corpus.chunks, question, {
+    ...config.retrieval, currentUrl: pageContext.url, previousQuery: previousQuestion
+  });
+  if (provider && !endpoint) {
+    const prompt = retrieved.length ? promptMessages(question, retrieved).map((message) => message.content).join("\n\n") : question;
+    reviewPrompt(provider, prompt);
+    return;
+  }
   questionElement.value = "";
   characterCountElement.textContent = `0 / ${MAX_QUESTION_CHARACTERS}`;
   appendMessage({ role: "user", content: question });
@@ -551,12 +646,6 @@ async function askQuestion(suppliedQuestion) {
     return;
   }
 
-  const previousQuestion = previousUserQuestion(question);
-  const retrieved = retrieveChunks(corpus.chunks, question, {
-    ...config.retrieval,
-    currentUrl: pageContext.url,
-    previousQuery: previousQuestion
-  });
   if (!retrieved.length) {
     const answer = /** @type {TranscriptMessage} */ ({
       role: "assistant",
@@ -575,7 +664,7 @@ async function askQuestion(suppliedQuestion) {
   setWorking(true);
   reportActivity(true);
   try {
-    if (documentationOnly) {
+    if (!selectedModel && !provider) {
       generation.signal.throwIfAborted();
       const answer = documentationAnswer(retrieved, question);
       activity.article.className = "message assistant";
@@ -591,19 +680,16 @@ async function askQuestion(suppliedQuestion) {
       return;
     }
     const engineStartedAt = performance.now();
-    const activeEngine = await ensureEngine(activity);
+    const activeEngine = provider ? null : await ensureEngine(activity);
     const engineReadyAt = performance.now();
-    if (generation.signal.aborted) throw new DOMException("The answer was stopped.", "AbortError");
+    generation.signal.throwIfAborted();
     statusElement.textContent = "Preparing answer";
     activity.label.textContent = "Checking the question and sources…";
     activity.progress.removeAttribute("value");
-    const module = await import("./engine-client.mjs");
-    const fitted = await fitPrompt(
-      question,
-      retrieved,
-      previousQuestion,
-      (messages) => module.countPromptTokens(activeEngine, messages)
-    );
+    const module = activeEngine ? await import("./engine-client.mjs") : null;
+    const fitted = module && activeEngine ? await fitPrompt(
+      question, retrieved, previousQuestion, (messages) => module.countPromptTokens(activeEngine, messages)
+    ) : { messages: promptMessages(question, retrieved), sources: retrieved, promptTokens: null };
     if (!fitted) {
       activity.article.className = "message assistant error";
       activity.article.textContent = "That question is too long for this model. Shorten it and try again.";
@@ -629,9 +715,17 @@ async function askQuestion(suppliedQuestion) {
     /** @type {{completion_tokens: number, prompt_tokens: number, total_tokens: number, extra: Record<string, unknown>} | null} */
     let usage = null;
     const generationStartedAt = performance.now();
-    const finishReason = await module.streamAnswer(activeEngine, fitted.messages, (text) => {
-      assistantMessage.content += text;
-    }, generation.signal, (value) => { usage = value; });
+    let finishReason;
+    if (module && activeEngine) {
+      finishReason = await module.streamAnswer(activeEngine, fitted.messages, (text) => {
+        assistantMessage.content += text;
+      }, generation.signal, (value) => { usage = value; });
+    } else {
+      const result = await callService(endpoint + "/answer", session, { messages: fitted.messages }, generation.signal);
+      if (!result.answer) throw new Error("No complete answer was returned.");
+      assistantMessage.content = result.answer;
+      finishReason = "stop";
+    }
     const generationFinishedAt = performance.now();
     if (generation.signal.aborted) throw new DOMException("The answer was stopped.", "AbortError");
     const rawAnswer = assistantMessage.content;
@@ -650,7 +744,7 @@ async function askQuestion(suppliedQuestion) {
     transcript = transcript.slice(-20);
     storeTranscript();
     reportEvaluation({
-      modelId: selectedModel?.id ?? "",
+      modelId: selectedModel?.id ?? provider?.id ?? "",
       question,
       retrievedSources: sourceLinks(retrieved),
       fittedSources: sourceLinks(fitted.sources),
@@ -674,7 +768,13 @@ async function askQuestion(suppliedQuestion) {
     if (error instanceof DOMException && error.name === "AbortError") {
       activity.article.className = "message assistant";
       activity.article.textContent = "Answer stopped.";
-    } else if (documentationOnly) {
+    } else if (provider) {
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        session = "";
+        updateCloudPanel();
+      }
+      showRetry(activity.article, question, error instanceof Error ? error.message : "Cloud request failed.");
+    } else if (!selectedModel) {
       showRetry(activity.article, question, "Local search could not finish. Check the connection and try again.");
     } else {
       console.error("smgen-assistant: question failed", error);
@@ -696,8 +796,9 @@ async function askQuestion(suppliedQuestion) {
     generation = null;
     setWorking(false);
     reportActivity(false);
-    statusElement.textContent = engine || documentationOnly ? "Ready" : "Starts with your first question";
-    liveStatusElement.textContent = engine || documentationOnly ? "The assistant is ready." : "";
+    if (provider) updateCloudPanel();
+    else statusElement.textContent = engine || !selectedModel ? "Ready" : "Starts with your first question";
+    liveStatusElement.textContent = engine || !selectedModel ? "The assistant is ready." : "";
     questionElement.focus();
     scrollToBottom();
   }
@@ -734,7 +835,7 @@ modelSelectElement.addEventListener("change", () => void changeModel());
 maximizeButton.addEventListener("click", () => postToHost({ type: "smgen-assistant:toggle-maximize" }));
 closeButton.addEventListener("click", () => postToHost({ type: "smgen-assistant:close" }));
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") postToHost({ type: "smgen-assistant:close" });
+  if (event.key === "Escape" && !document.querySelector("dialog[open]")) postToHost({ type: "smgen-assistant:close" });
 });
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== window.parent || typeof event.data !== "object" || event.data === null) return;
@@ -760,46 +861,27 @@ async function start() {
     const [loadedConfig, loadedCorpus, detectedAdapter] = await Promise.all([
       fetchJson("config.json"),
       fetchJson("corpus.json"),
-      documentationOnly ? null : requestGpuAdapter()
+      skipGpu ? null : requestGpuAdapter()
     ]);
-    config = documentationOnly ? {
-      ...loadedConfig,
-      greeting: "Ask about this site's documentation. Answers use matching excerpts and source links, without downloading an AI model."
-    } : loadedConfig;
+    config = loadedConfig;
     corpus = loadedCorpus;
-    gpuAdapter = detectedAdapter;
     configureStorageKeys(loadedConfig);
     titleElement.textContent = loadedConfig.title;
-    configureModelPicker(gpuAdapter);
+    configureModelPicker(detectedAdapter);
+    if (!selectedModel) config = { ...loadedConfig, greeting: "Ask about this site. I’ll show matching documentation and source links without downloading a model." };
     if (evaluationMode) {
       /** @type {EvaluationWindow} */ (window).__smgenEvaluationDevice = {
         userAgent: navigator.userAgent,
         platform: navigator.platform,
         deviceMemoryGB,
-        answerMode: documentationOnly ? "extractive" : "generated",
-        ...(gpuAdapter ? buildDeviceReport(gpuAdapter, models, deviceMemoryGB) : { adapter: null, recommendedModelId: null, models: [] })
+        answerMode: !selectedModel ? "extractive" : "generated",
+        ...(detectedAdapter ? buildDeviceReport(detectedAdapter, models, deviceMemoryGB) : { adapter: null, recommendedModelId: null, models: [] })
       };
     }
     restoreTranscript();
     renderTranscript();
-    if (documentationOnly) {
-      statusElement.textContent = "Ready";
-      modelNoteElement.textContent = documentationNote;
-      setWorking(false);
-    } else if (!("gpu" in navigator)) {
-      statusElement.textContent = "WebGPU unavailable";
-      modelNoteElement.textContent = "This browser does not provide WebGPU.";
-    } else if (!gpuAdapter) {
-      statusElement.textContent = "WebGPU unavailable";
-      modelNoteElement.textContent = "This browser could not find a WebGPU adapter.";
-    } else if (!selectedModel) {
-      statusElement.textContent = "No compatible model";
-      modelNoteElement.textContent = "The configured models do not match this WebGPU adapter.";
-    } else {
-      statusElement.textContent = "Starts with your first question";
-      modelNoteElement.textContent = modelNote(selectedModel);
-      setWorking(false);
-    }
+    statusElement.textContent = selectedModel ? "Starts with your first question" : "Documentation";
+    setWorking(false);
   } catch (error) {
     console.error("smgen-assistant: data failed to load", error);
     statusElement.textContent = "Assistant unavailable";
@@ -811,4 +893,4 @@ async function start() {
   }
 }
 
-void start();
+if (!finishSignIn()) void start();

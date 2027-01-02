@@ -34,6 +34,14 @@ The project does not run Lighthouse or synthetic performance checks. Regression
 tests verify deferred loading, generated output, retrieval, prompt fitting,
 grounding, model selection, launcher states, and browser isolation.
 
+## Test cloud choices locally
+
+After building, run `node eval/cloud-browser.mjs` with Chromium at
+`/usr/bin/chromium` or set `BROWSER_PATH` to the executable. Use
+`BROWSER=webkit` with a Playwright WebKit executable for WebKit.
+The test runs a loopback site and the session service with simulated
+provider responses. It blocks remote requests and model downloads.
+
 ## Build the Package
 
 Compile command-line and browser assets:

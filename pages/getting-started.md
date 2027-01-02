@@ -23,8 +23,8 @@ The authoring environment needs:
 - an SMGen site with Markdown under `PAGES_DIR`
 - enough disk space for the package and generated browser bundle
 
-Visitors need a WebGPU browser. Each configured model can add feature, buffer,
-and memory requirements.
+Local generation requires a compatible WebGPU device. Documentation
+search and [cloud options](cloud.html) work without WebGPU.
 
 ## Install the Package
 
@@ -147,11 +147,9 @@ Open the generated page and inspect these requests:
 
 1. The page loads `__smgen-assistant/loader.js`.
 2. The loader fetches `__smgen-assistant/config.json`.
-3. A compatible device shows the lotus launcher.
+3. The lotus launcher appears even on devices without WebGPU.
 4. Opening the launcher loads `frame.html`, `assistant.css`, `frame.js`, and
    `corpus.json`.
-5. Asking the first question starts the WebLLM runtime and model download.
+5. Asking a question with a local model starts WebLLM and the model download.
 
-The missing launcher can be correct behavior. The loader leaves it hidden when
-WebGPU is unavailable or no configured model meets the adapter requirements.
 See [Browser Runtime](browser-runtime.html) for compatibility checks.

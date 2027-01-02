@@ -1,5 +1,6 @@
 // @ts-check
 
+import { defaultCloud, providers } from "../shared/cloud.mjs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -150,6 +151,7 @@ function modelOption(value, name, fallback) {
     ? fallback?.id
     : optionalString(model.id, `${name}.id`, fallback?.id ?? "");
   if (!id) throw new Error(`${name}.id must be a nonempty string`);
+  if (id.startsWith("smgen:")) throw new Error("Model ID uses the reserved smgen: prefix");
   const usesFallback = id === fallback?.id;
   const label = optionalString(model.label, `${name}.label`, usesFallback ? (fallback?.label ?? id) : id);
   const downloadMB = model.downloadMB === undefined && usesFallback
@@ -180,6 +182,35 @@ function modelOption(value, name, fallback) {
     ...(minStorageBufferMB === undefined ? {} : { minStorageBufferMB }),
     ...(minDeviceMemoryGB === undefined ? {} : { minDeviceMemoryGB })
   };
+}
+
+/**
+ * Keep secrets, query strings and arbitrary provider URLs out of the static configuration.
+ * @param {unknown} value
+ * @returns {import("../shared/cloud.mjs").CloudOptions}
+ */
+function cloudOptions(value) {
+  if (value === undefined || value === true) return { ...defaultCloud };
+  if (value === false) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected cloud provider settings");
+  /** @type {import("../shared/cloud.mjs").CloudOptions} */
+  const result = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const provider = providers.find((item) => item.id === key);
+    if (!provider) throw new Error("Unknown cloud setting. Keep credentials outside the site.");
+    if (entry === false) continue;
+    if (entry === "handoff") {
+      result[provider.id] = entry;
+      continue;
+    }
+    const message = "Expected a public HTTPS service origin or handoff for cloud." + key;
+    if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
+    const url = new URL(entry);
+    if ((url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))
+        || (entry !== url.origin && entry !== url.origin + "/")) throw new Error(message);
+    result[provider.id] = url.origin;
+  }
+  return result;
 }
 
 /**
@@ -321,6 +352,7 @@ export async function parseBuildOptions(argv, environment = process.env, cwd = p
         greeting: optionalString(fileConfig.greeting, "greeting", DEFAULT_CONFIG.greeting),
         model,
         models,
+        cloud: cloudOptions(fileConfig.cloud),
         retrieval: {
           maxChunks: optionalPositiveInteger(retrieval.maxChunks, "retrieval.maxChunks", DEFAULT_CONFIG.retrieval.maxChunks),
           maxCharacters: optionalPositiveInteger(retrieval.maxCharacters, "retrieval.maxCharacters", DEFAULT_CONFIG.retrieval.maxCharacters)
