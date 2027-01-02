@@ -447,9 +447,11 @@ test("project overview and archive questions avoid similarly named technical ref
     { id:"api", sourceId:"a", title:"Smgen", heading:"Smgen", url:"/api/#smgen", content:"Declarations in Smgen." },
     { id:"intro", sourceId:"b", title:"Getting Started", heading:"Getting started", url:"/#smgen", content:"SMGen turns Markdown into static HTML.", intents:["what"] },
     { id:"css", sourceId:"c", title:"Assets", heading:"Add styles and scripts", url:"/assets", content:"Place browser assets in static/. CSS JavaScript." },
-    { id:"dates", sourceId:"d", title:"Navigation", heading:"Plugin Renderers", url:"/nav", content:"The date-based archive uses smgen-timeline.", keywords:["timeline plugin"] }
+    { id:"dates", sourceId:"d", title:"Navigation", heading:"Plugin Renderers", url:"/nav", content:"A renderer can declare assets:\n\n~~~php\nreturn ['/my-plugin/menu.css'];\n~~~\n\nThe date-based archive uses smgen-timeline.", keywords:["timeline plugin"] }
   ];
   const options = { maxChunks: 2, maxCharacters: 2000 };
   assert.equal(retrieveChunks(docs, "What is SMGen, and what would I use it for?", options)[0]?.id, "intro");
-  assert.equal(retrieveChunks(docs, "How do I make a Blogger-style archive with a calendar, and which browser assets does it use?", options)[0]?.id, "dates");
+  const [archive] = retrieveChunks(docs, "How do I make a Blogger-style archive with a calendar, and which browser assets does it use?", options);
+  assert.equal(archive?.id, "dates");
+  assert.equal(archive?.content, "The date-based archive uses smgen-timeline.");
 });
