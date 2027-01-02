@@ -26,7 +26,9 @@ const provider = {
   answer: async (account, messages) => {
     assert.equal(account.token, "provider-only");
     answers.push([account.site, messages]);
-    return "- Run `smgen init` to create a site.";
+    assert.match(messages[1].content, /natural, conversational paragraphs/);
+    assert.doesNotMatch(messages[1].content, /short Markdown bullets/);
+    return "Run `smgen init` to create a site. Then run `smgen build`.";
   }
 };
 const server = gateway({ origin, launcher: app, providers: new Map([["chatgpt", provider]]) });
@@ -93,6 +95,10 @@ try {
     await panel.locator("#question").fill("How do I create a site with smgen init?");
     await panel.locator("#submit").click();
     await panel.locator(".sources").first().waitFor();
+    const reply = panel.locator(".message.assistant").last();
+    assert.match(await reply.locator("p").first().innerText(), /to create a site. Then run smgen build/);
+    assert.equal(await reply.locator("p a.citation").count(), 1);
+    assert.equal(await reply.locator(":scope > ul").count(), 0);
     assert.equal(answers.at(-1)[0], new URL(site).origin);
     assert.match(answers.at(-1)[1][0].content, /smgen init/);
     assert(!await models.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes("provider-only")));

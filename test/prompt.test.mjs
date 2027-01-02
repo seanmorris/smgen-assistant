@@ -95,7 +95,12 @@ test("personal listener fits the serialized request including instructions, esca
     assert(result.sources[0] && result.sources[0].content.length < content.length);
     assert(result.messages[0] && result.messages[0].content.length <= 12000);
     assert(Buffer.byteLength(JSON.stringify({ messages: result.messages })) <= 48000);
-    assert.deepEqual(result.messages, promptMessages("How do I build?", result.sources));
+    assert.equal(result.messages.length, 2);
+    assert.equal(result.messages[0]?.content, promptMessages("How do I build?", result.sources)[0]?.content);
+    const user = result.messages[1]?.content ?? "";
+    assert.match(user, /^Question: How do I build\?/u);
+    assert.match(user, /natural, conversational paragraphs/u);
+    assert.doesNotMatch(user, /bullet|90 words/iu);
     assert.equal(result.promptTokens, null);
   }
   assert.equal(await fitPersonalPrompt("Q".repeat(4000), sources), null);

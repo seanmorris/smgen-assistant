@@ -524,3 +524,36 @@ test("generated prose falls back when it omits the question's documented facts",
   });
   assert.equal(formatGeneratedAnswer("SMGen chooses `date`, then `created`, as the publication time. A selected page without either field fails the build.", [dates], "stop", question).ok, true);
 });
+
+test("ChatGPT keeps related sentences together and cites each change in source", () => {
+  const first = sources[0];
+  assert(first);
+  const other = { ...first, id: "2", sourceId: "other", content: "SMGen produces static HTML pages. The browser loads the documentation." };
+  const answer = "Run `smgen init`. Replace `pages/index.md`, then run `smgen build`. SMGen produces static HTML pages.\n\nThe browser loads the documentation.";
+  assert.deepEqual(formatGeneratedAnswer(answer, [first, other], "stop", "", "prose"), {
+    ok: true,
+    answer: "Run `smgen init`. Replace `pages/index.md`, then run `smgen build`. [Source 1] SMGen produces static HTML pages. [Source 2]\n\nThe browser loads the documentation. [Source 2]",
+    sources: [first, other], filtered: false
+  });
+});
+
+test("ChatGPT retains numbered steps with a prose introduction and rejects unsupported commands", () => {
+  const first = sources[0];
+  assert(first);
+  assert.deepEqual(formatGeneratedAnswer("Run `smgen init`.\n1. Replace `pages/index.md`.\n2. Run `smgen build`.\n3. Run `smgen nonexistent`.", sources, "stop", "", "prose"), {
+    ok: true,
+    answer: "Run `smgen init`. [Source 1]\n\n1. Replace `pages/index.md`. [Source 1]\n2. Run `smgen build`. [Source 1]",
+    sources: [first], filtered: true
+  });
+  assert.equal(formatGeneratedAnswer("Run `smgen nonexistent`.", sources, "stop", "", "prose").ok, false);
+});
+
+test("ChatGPT checks more than four sentences without adding list markers", () => {
+  const first = sources[0];
+  assert(first);
+  const answer = "Run `smgen init`. Replace `pages/index.md`. Run `smgen build`. Run `smgen serve`. Open the browser.";
+  const source = { ...first, content: answer };
+  assert.deepEqual(formatGeneratedAnswer(answer, [source], "stop", "", "prose"), {
+    ok: true, answer: answer + " [Source 1]", sources: [source], filtered: false
+  });
+});

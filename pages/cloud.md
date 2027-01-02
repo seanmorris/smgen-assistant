@@ -37,7 +37,9 @@ Each has a separate Assistant session.
    and approve plan use. The Assistant checks that the account has access
    to a model before enabling **Ask**.
 3. Type your question and press **Ask**. OpenAI receives the question and
-   relevant passages. The response appears with source links in this conversation.
+   relevant passages. The Assistant checks the reply sentence by sentence and
+   links to the relevant documentation. If it cannot verify the answer, it
+   labels the matching excerpts so you can read the source directly.
 4. Select **Sign out** to end the session or switch back to a local option.
 
 Stop the launcher with Ctrl+C when you finish. This ends all sessions.
