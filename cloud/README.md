@@ -1,30 +1,54 @@
 # Cloud sign-in for SMGen Assistant
 
-The assistant starts locally. WebGPU devices use a compatible local model.
-Other devices start with documentation search. The selector lists all the
-local models first, followed by Documentation, ChatGPT, Claude and Gemini.
-Selecting a cloud option never sends a question or starts a download.
+Local models appear first, followed by Documentation and the three cloud
+models. A static site can provide in-panel answers on devices without a GPU.
 
-## Keep the site static
+## Browser sign-in on a static site
 
-The default for all three providers is `handoff`. The reader chooses
-**Review**, edits a prompt with the matching passages, then copies it and
-opens the provider's chat. They sign in and paste it there. The answer
-appears on the provider's site. Neither the prompt nor a session token goes
-into the link. No account registration for the website is required.
-
-Use `cloud: false` in `.smgen-assistant.yaml` to remove the entire group.
-A mapping lists just the providers to offer. Use a service origin to
-enable in-panel sign-in and answers for that provider.
+Serve the generated site over HTTPS or localhost. The defaults below need
+no server process or registration with an identity provider. The reader
+authorizes [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth)
+in a separate portrait popup. The assistant requests 390 × 780 pixels where
+space permits. Some browsers choose their own dimensions or open a tab.
 
 ```yaml
 cloud:
-  chatgpt: https://assistant-api.example.org
-  claude: https://assistant-api.example.org
-  gemini: handoff
+  chatgpt: openrouter
+  claude: openrouter
+  gemini: openrouter
 ```
 
-## Offer answers inside the panel
+These choices route to GPT-5.4 mini, Claude Haiku 4.5 and Gemini 3.1 Flash
+Lite. OpenRouter charges the reader’s OpenRouter account. The consent page
+prefills a $1 cap and one-hour expiration. The reader can edit both before
+approving. Chat subscriptions are separate.
+
+- Keep the launcher, frame and callback on the same trusted origin.
+  The existing `__smgen-assistant/frame.html` handles the return. Preserve
+  its query string through redirects and exclude callback parameters from
+  access logs. Use trusted scripts only. Scripts running on your origin
+  could intercept a credential or use it to spend the reader’s credits.
+- Allow `https://openrouter.ai` in the frame’s `connect-src` if you use CSP.
+  Sign-in uses a popup, Web Crypto, PKCE with S256 and BroadcastChannel.
+  The assistant holds the key only in memory. It sends the key exclusively
+  to OpenRouter. Refreshing, disconnecting or selecting a local mode drops
+  the key. Revoke it with **Manage key** or in [key settings](https://openrouter.ai/keys).
+- **Ask** sends only the current question, instructions and matching
+  passages to OpenRouter and the model provider. Requests use
+  [data_collection set to deny](https://openrouter.ai/docs/guides/routing/provider-selection)
+  for provider routing. If a request fails, the user chooses whether to retry.
+  The assistant never silently sends a local question to a cloud provider.
+
+Use `cloud: false` to hide the group. A mapping enables only the named
+entries. Set an entry to `handoff` for copy and paste only. Readers can also
+use **Review prompt** before connecting to OpenRouter.
+
+## Optional direct provider sign-in
+
+For a deployment with its own provider registrations, substitute an HTTPS
+service origin for the relevant entries, for example
+`claude: https://assistant-api.example.org`. The following instructions
+apply only to this optional setup.
 
 The package includes a small Node service. Run it separately from the static
 site. An OAuth login proves identity. The server uses a site-funded API key

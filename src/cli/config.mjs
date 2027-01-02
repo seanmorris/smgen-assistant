@@ -199,11 +199,11 @@ function cloudOptions(value) {
     const provider = providers.find((item) => item.id === key);
     if (!provider) throw new Error("Unknown cloud setting. Keep credentials outside the site.");
     if (entry === false) continue;
-    if (entry === "handoff") {
+    if (entry === "handoff" || entry === "openrouter") {
       result[provider.id] = entry;
       continue;
     }
-    const message = "Expected a public HTTPS service origin or handoff for cloud." + key;
+    const message = "Expected openrouter, handoff or a public HTTPS service origin for cloud." + key;
     if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
     const url = new URL(entry);
     if ((url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))

@@ -8,9 +8,9 @@ The launcher loads the configuration. Opening the assistant loads its frame and 
 
 ## Cloud choices
 
-Local models appear first in the picker. Documentation works without a model. ChatGPT, Claude and Gemini follow at the bottom. No cloud option is selected automatically.
+The picker lists local models first, then Documentation, followed by GPT, Claude and Gemini. Cloud use requires an explicit choice. With the defaults, a visitor signs in to [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth) in a portrait popup and gets answers inside the assistant. Requests use the reader’s OpenRouter credits. The static site needs no API key or Node service.
 
-A static site lets readers review a prompt, copy it and open their chosen provider. To offer sign-in and answers inside the panel, configure [the optional cloud service](cloud/README.md). It supports site-funded API access after provider sign-in and a personal loopback service for eligible ChatGPT plans. Set `cloud: false` to disable both options.
+Readers can also review and copy a prompt into their existing chat account. Set `cloud: false` to remove the cloud group. See [cloud setup](cloud/README.md) for browser requirements, per-provider options and optional site-funded integrations.
 
 ## Requirements
 

@@ -15,18 +15,19 @@ Documentation mode keep questions, excerpts and answers on the device.
 
 ## Sharing with a cloud provider
 
-Cloud choices are optional and never selected automatically. In the static
-version, readers review and copy a prompt. They decide what to paste into
-the provider's site. Opening the link sends no prompt.
+The browser contacts OpenRouter only when you choose to sign in. After
+authorization, **Ask** sends your current question and matching excerpts
+with source URLs to OpenRouter and the model provider. The full corpus and
+prior turns stay in the browser. The assistant checks the response against
+the passages before displaying it. Provider data policies apply.
 
-With [cloud sign-in](cloud.html), the service verifies the reader’s identity.
-**Ask** sends the current question and matching passages, including their
-public source URLs, to the configured service and provider. Prior turns and
-the full corpus stay in the browser. Provider data policies apply.
+The OpenRouter key remains in memory. **Disconnect** or switch to local
+mode to forget it. **Manage key** opens OpenRouter’s controls for revocation.
+**New chat** clears the conversation from tab storage. Sites can configure
+their own [cloud sign-in](cloud.html) services, named before you send a question.
 
-The frame keeps conversation history in tab storage. **New chat** clears it.
-**Sign out** ends the assistant's cloud session independently of the
-provider's own login.
+**Review prompt** lets you copy a question and excerpts into another chat
+yourself. The link to the chat service carries no prompt.
 
 ## Local model storage
 

@@ -101,7 +101,10 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 
 #cloud-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--muted); max-height: 30dvh; overflow: auto; }
 #cloud-notice { flex: 1 1 12rem; overflow-wrap: anywhere; }
-#cloud-account { min-height: 2.5rem; }
+.cloud-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.cloud-actions:has(#cloud-review:not([hidden])) { width: 100%; }
+.composer .cloud-actions button { min-height: 2.5rem; font-size: .8rem; padding: .4rem .6rem; }
+#cloud-review { flex: 1; }
 #cloud-account.secondary { padding-inline: .55rem; }
 .composer .actions #submit { width: auto; }
 @media (max-width: 23rem) {

@@ -1,6 +1,6 @@
 ---
 title: Cloud sign-in
-description: Choose ChatGPT, Claude or Gemini without downloading a local model.
+description: Use GPT, Claude or Gemini in the assistant on a static site without downloading a local model.
 weight: 5
 llms: guides
 menus:
@@ -10,58 +10,63 @@ menus:
 
 # Cloud sign-in
 
-Open the model list beneath the question box. Models that run on this
-device appear first. **Documentation** finds answers without a model.
-**ChatGPT**, **Claude** and **Gemini** appear in the Cloud group below
-them. Choosing one never sends a question or downloads a local model.
+Open the model list below the question box. Local models appear first.
+**Documentation** searches the site without a model. At the bottom,
+choose GPT-5.4 mini, Claude Haiku 4.5 or Gemini 3.1 Flash Lite. The assistant
+never selects a cloud model automatically.
 
-## Use your existing chat account
+## Get an answer here
 
-An arrow beside the name means the conversation continues on the
-provider's site. Enter a question and select **Review**. Edit the prompt
-or remove any passages you prefer to keep private. Select **Copy prompt**,
-open the chat service, sign in there and paste the prompt.
+1. Select a cloud model, then **Sign in with OpenRouter**. The assistant
+   requests a phone-sized window. Your browser may open a tab instead.
+2. Sign in on OpenRouter and review the credit and time limits. The assistant
+   suggests a $1 limit and a one-hour expiration. OpenRouter lets you change
+   these settings before approval.
+3. Return to the assistant and press **Ask**. The answer appears here with
+   links to the matching sections. You can switch among OpenRouter models
+   during this session.
 
-The assistant never puts the prompt in a link. If the browser blocks
-clipboard access, use your device’s Copy command on the selected text.
+OpenRouter bills your OpenRouter account. A ChatGPT, Claude or Gemini chat
+subscription does not cover these requests. **Ask** sends the current
+question and relevant documentation excerpts to OpenRouter and the model
+provider. Earlier turns stay in the browser.
 
-## Get an answer in the panel
+**Disconnect** clears the key from this panel. Reloading the page or choosing
+a local mode also clears it. To revoke the key on OpenRouter, choose
+**Manage key** before disconnecting or visit
+[OpenRouter keys](https://openrouter.ai/keys). **New chat** clears your
+conversation independently of sign-in.
 
-When the site has configured sign-in, select the provider and use the
-sign-in button. Gemini uses your Google account. Complete sign-in in the
-new tab and return to the assistant. Check who pays for the request before
-pressing **Ask**.
+## Use an existing chat subscription
 
-The assistant sends the current question and relevant passages through the
-named service. Earlier turns stay in the browser. It checks the answer
-against the passages and adds links to the documentation.
-**Sign out** disconnects the assistant. Use **New chat** to clear the
-visible conversation.
+Before connecting, enter a question and select **Review prompt**. Edit
+the excerpts and copy the prompt. Open ChatGPT, Claude or Gemini from
+the review window and paste the prompt into your own conversation.
+The answer appears on that site. The link contains no question or excerpt.
 
-## Configure a site
+## Configure a static site
 
-A static site offers all three external chats by default. Use
-`cloud: false` in `.smgen-assistant.yaml` to remove the group. A mapping
-shows only the named providers. For example, this configuration offers
-in-panel ChatGPT and Claude alongside the external Gemini chat.
+The default setup works on HTTPS or localhost. The existing assistant frame
+handles the OAuth return. You need no service process, API secret or extra
+page. If your Content Security Policy limits connections, allow
+`https://openrouter.ai` in the frame’s `connect-src`.
+
+To change the defaults, set `cloud` in `.smgen-assistant.yaml`. A mapping
+lists only the providers to show. Use `openrouter` for in-panel answers,
+`handoff` for copy and paste, or `cloud: false` to remove the group.
 
 ```yaml
 cloud:
-  chatgpt: https://assistant-api.example.org
-  claude: https://assistant-api.example.org
-  gemini: handoff
+  chatgpt: openrouter
+  claude: openrouter
+  gemini: openrouter
 ```
 
-For in-panel answers, deploy the optional Node service from
-`node_modules/smgen-assistant/cloud/server.mjs`. Follow the registration
-and setup instructions in `node_modules/smgen-assistant/cloud/README.md`.
-Keep API keys and OAuth secrets on the service. Publish only its origin.
+[OpenRouter OAuth](https://openrouter.ai/docs/guides/overview/auth/oauth)
+provides a key that can spend the reader’s credits. Only enable browser
+sign-in on a site whose scripts you trust. The assistant keeps the key in
+memory and never puts it in browser storage, URLs or the published site.
 
-A hosted service uses the site's API account after
-[ChatGPT](https://developers.openai.com/siwc/website),
-[Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude)
-or [Google](https://developers.google.com/identity/openid-connect/openid-connect)
-sign-in. Set provider spending limits before enabling access. The service
-also supports [eligible ChatGPT plans](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
-through a personal listener on the reader's computer. This mode requires
-neither a GPU nor a site-funded API key.
+Sites that register their own provider sign-ins can also specify an HTTPS
+service origin per provider. For those optional deployments, see
+`node_modules/smgen-assistant/cloud/README.md`.

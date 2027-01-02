@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Documentation assistant</title>
@@ -27,7 +28,10 @@
     <form id="question-form" class="composer">
       <div id="cloud-panel" hidden>
         <span id="cloud-notice" role="status"></span>
-        <button id="cloud-account" type="button" hidden></button>
+        <div class="cloud-actions">
+          <button id="cloud-account" type="button" hidden></button>
+          <button id="cloud-review" class="secondary" type="button" hidden>Review prompt</button>
+        </div>
       </div>
       <div class="composer-input">
         <label class="visually-hidden" for="question">Question about this site</label>
