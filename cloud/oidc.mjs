@@ -16,12 +16,15 @@ export async function checked(fetcher, url, options = {}) {
   return response;
 }
 
-// Only the trusted personal listener can supply a registration for plan access.
-export async function identity(id, origin, { client, clientSecret, registrationInfo }, fetcher = fetch, keySet = createRemoteJWKSet) {
-  const plan = Boolean(registrationInfo);
+// Dynamic registration belongs exclusively to the loopback flow. A hosted
+// plan relay requires a separately registered fixed client and explicit scopes.
+export async function identity(id, origin, { client, clientSecret, registrationInfo, hostedPlan = false }, fetcher = fetch, keySet = createRemoteJWKSet) {
+  const plan = Boolean(registrationInfo) || hostedPlan;
+  if (hostedPlan && (registrationInfo || id !== "chatgpt" || !client || client === "dynamic_agent_client" || !origin.startsWith("https://")))
+    throw new Error("Hosted plan access requires a registered HTTPS client");
   const issuer = issuers[id];
   if (!issuer || (!plan && !client)) throw new Error("Unknown provider");
-  if (plan && (id !== "chatgpt" || !origin.startsWith("http://127.0.0.1:"))) throw new Error("Plan sign-in requires loopback");
+  if (registrationInfo && (id !== "chatgpt" || !origin.startsWith("http://127.0.0.1:"))) throw new Error("Plan sign-in requires loopback");
   const redirect = origin + "/" + id + "/callback";
   const discovery = await checked(fetcher, issuer + "/.well-known/openid-configuration");
   const metadata = await discovery.json();
@@ -35,9 +38,10 @@ export async function identity(id, origin, { client, clientSecret, registrationI
       url.search = new URLSearchParams({
         response_type: "code", client_id: tx.client, redirect_uri: redirect, state: tx.state,
         nonce: tx.nonce, code_challenge_method: "S256", code_challenge: await digest(tx.verifier),
-        scope: plan ? "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct" :
+        scope: hostedPlan ? "openid profile email resource.invoke chatgpt.tokens.use.direct" :
+          registrationInfo ? "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct" :
           id === "chatgpt" ? "openid profile email" : "openid",
-        ...(plan ? { resource, ext_agent_host_id: registrationInfo.data.host,
+        ...(hostedPlan ? { resource } : registrationInfo ? { resource, ext_agent_host_id: registrationInfo.data.host,
           ...(tx.client === "dynamic_agent_client" ? { agent_name_hint: "SMGen Assistant" } : {}) } : {})
       });
       return url.href;

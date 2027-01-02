@@ -1,7 +1,7 @@
 # Personal ChatGPT access
 
 Static sites start with local models and Documentation. The model picker
-only offers ChatGPT when a personal inference connection is configured.
+offers ChatGPT when the personal launcher connects or a configured plan relay responds.
 A website login by itself grants no plan usage. Older sign-in URLs and
 `handoff` entries are ignored. Remove them when updating a site.
 
@@ -24,8 +24,9 @@ own session, answer and logout requests for that frame. It verifies the
 OpenAI credentials and sends the question and relevant documentation to
 OpenAI. Quit the launcher with Ctrl+C to end all sessions.
 
-Open the site normally to use only local choices. On a site you maintain,
-set `cloud: false` to disable the launcher. Some browsing context isolation
+Unless the operator configures a separate relay or listener, ordinary
+visits offer only local choices. Set `cloud: false` on a site you maintain
+to disable both connections. Some browsing context isolation
 policies prevent a launcher tab from retaining a connection. Sites that
 already set a listener URL use their existing single-site connection.
 
@@ -63,17 +64,28 @@ for another account. Tokens stay in memory and are never refreshed. Use
 [ChatGPT usage settings](https://chatgpt.com/settings/usage) to manage access.
 Never proxy or expose the personal listener as a public service.
 
-## Hosted applications
+## Hosted ChatGPT relay (experimental)
 
-OpenAI's [website OAuth flow](https://developers.openai.com/siwc/website)
-verifies identity. For hosted inference, the application operator needs
-[ChatGPT plan access](https://openai.com/form/sign-in-with-chatgpt-interest/).
-A website OAuth client or plugin install alone cannot enable it. No such
-client is bundled with the package.
+A site operator can run the Assistant Worker on their own Cloudflare account.
+Readers then use the same model picker and popup without installing Node.
+The GitHub editor keeps its own Worker and credentials.
 
-The optional Worker in this directory can test an identity handshake.
-It has no model access and the Assistant does not use it to answer
-questions. Use the public client IDs and callback paths in the table below.
+**Provider access comes first.** [OpenAI's website flow](https://developers.openai.com/siwc/website)
+provides identity. [Hosted plan usage](https://developers.openai.com/siwc/token-sharing-open-source)
+requires separate access from OpenAI. Check the
+[interest form](https://openai.com/form/sign-in-with-chatgpt-interest/) if
+you need a hosted client. The public dynamic registration flow requires a
+loopback callback. The Worker rejects that client ID.
+
+This experimental adapter assumes a registered HTTPS client with
+`resource.invoke` and `chatgpt.tokens.use.direct` for
+`https://api.openai.com/v1`, the visible model catalog and the Responses API.
+Confirm the contract of your issued client before enabling it. The hosted
+flow has been tested with a simulated issuer and Cloudflare runtime. It
+has not been verified against a real hosted grant. The Worker refuses
+identity-only tokens. It has no fallback API key or third-party AI gateway.
+
+### Configure the Worker
 
 1. From your SMGen site, install `smgen-deploy` and `smgen-assistant` as
    development dependencies. Run `npx smgen-deploy cloudflare-worker main
@@ -110,9 +122,78 @@ npx wrangler secret put GEMINI_CLIENT_SECRET --config "$config"
 | [Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude) | `CLAUDE_CLIENT_ID` | `/claude/callback` |
 | [Google](https://developers.google.com/identity/openid-connect/openid-connect) | `GEMINI_CLIENT_ID` | `/gemini/callback` |
 
-The Worker accepts only login and callback navigations. It binds the
-authorization request to a five-minute encrypted, HttpOnly browser cookie.
-It checks state, PKCE, the ID token signature, issuer, audience, nonce and
-expiry. Keep callback query strings out of logs. The Worker stores no
-accounts, accepts no prompt and holds no model API key. The GitHub editor
-uses its own Worker and credentials.
+The default mode only verifies identity in the popup. It cannot answer
+questions and remains hidden in the model picker. The Worker binds state,
+nonce and the PKCE verifier to an encrypted HttpOnly cookie for five minutes.
+
+### Enable plan requests
+
+After confirming hosted access, set `CHATGPT_CLIENT_ID` and `OAUTH_ORIGIN`
+in the generated Worker configuration. Register the exact HTTPS callback
+`https://login.example.org/chatgpt/callback` with your own hostname.
+The adapter supports public clients and confidential clients using
+`client_secret_post`. Uncomment the following settings in the template.
+Use the actual Assistant frame URL on each trusted site.
+
+```toml
+# Under [vars]
+CHATGPT_PLAN = "direct"
+ASSISTANT_FRAMES = [
+  "https://docs.example.org/manual/__smgen-assistant/frame.html",
+  "https://intranet.example.org/__smgen-assistant/frame.html"
+]
+
+[[durable_objects.bindings]]
+name = "CHATGPT_SESSIONS"
+class_name = "ChatGPTSession"
+
+[[migrations]]
+tag = "assistant-v1"
+new_sqlite_classes = ["ChatGPTSession"]
+```
+
+The optional `CHATGPT_MODEL` variable selects a visible model slug. Otherwise
+the first visible model is used. Deploy this configuration before changing
+the site. Set only the relay origin in the site's `.smgen-assistant.yaml`.
+
+```yaml
+cloud:
+  chatgpt:
+    relay: https://login.example.org
+```
+
+The frame checks the configured Worker when opened. The picker shows ChatGPT
+last if the Worker recognizes that frame and reports plan mode. This check
+does not establish that OpenAI has approved a client or that a reader has
+an eligible plan. The popup and model check establish access at sign-in.
+
+One Worker can allow multiple trusted frames. It never needs to fetch the
+site. An intranet reader must be able to reach the Worker and OpenAI, and
+selected text leaves the intranet when the reader asks a question. Origin
+checks isolate different origins. Treat all scripts sharing one origin as
+trusted, including projects published under different paths.
+
+The Worker checks the ID token, granted scopes and model list. A private
+[Durable Object](https://developers.cloudflare.com/durable-objects/) holds
+the encrypted access token for at most 30 minutes. The one-use ticket
+expires in one minute. Sign-out deletes the session. The frame receives
+only a scoped session handle and model label. No refresh token is requested.
+Each session allows up to ten questions. Requests contain the current
+question, instructions and retrieved excerpts, including source URLs.
+The relay sends them only to OpenAI with `store: false`. It never saves
+prompts or responses. Disable request logging that captures callback
+queries, authorization headers, or request bodies.
+
+### Test without credentials
+
+Run `npm run check` for unit and package checks. To run the optional full
+relay simulation on Node 22 or newer, install Miniflare in a development
+checkout and run the bundled Worker test.
+
+```sh
+npm install --no-save --package-lock=false miniflare@4.20260730.0
+node eval/hosted-relay.mjs
+```
+
+This exercises mocked provider endpoints, signed ID tokens, a real Durable
+Object in Miniflare, concurrent ticket redemption, logout and scope denial.

@@ -20,6 +20,13 @@ sign-in. Pressing **Ask** sends the current question and matching passages
 through a listener on your computer to OpenAI. Earlier messages stay in
 the browser. Use only documentation you are authorized to share externally.
 
+For [hosted ChatGPT](cloud.html#hosted-sites), the panel identifies the
+site operator’s relay before sign-in. Opening the panel checks relay
+availability using the Assistant frame URL. The Worker handles OAuth and
+forwards the question, instructions and relevant passages to OpenAI when
+you ask. It holds an encrypted access token for up to 30 minutes. Sign out
+to delete the session earlier.
+
 The frame keeps the conversation in this tab's session storage.
 **New chat** clears the conversation. **Sign out** ends the Assistant session.
 

@@ -157,7 +157,8 @@ boundaries and overlapping pages and output directories.
 The selector lists local models first, followed by Documentation.
 An iPhone, iPad or browser without a compatible GPU starts with Documentation.
 A [personal ChatGPT connection](cloud.html) appears last when configured.
-Set `cloud: false` to disable personal connections, including the launcher.
+A separately configured [hosted relay](cloud.html#hosted-sites) also places
+ChatGPT last when available. Set `cloud: false` to disable both connections.
 
 Changing the selection releases the active engine. WebLLM downloads a
 selected local model on the next question and caches each model separately.

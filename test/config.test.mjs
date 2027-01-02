@@ -163,7 +163,9 @@ test("cloud choices require an inference connection and never publish login-only
   assert.deepEqual(await load("cloud:\n  claude: https://chat.example.org/\n  gemini: handoff"),
     {});
   assert.deepEqual(await load("cloud:\n  chatgpt: http://127.0.0.1:8790"), { chatgpt: "http://127.0.0.1:8790" });
-  for (const value of ["claude: http://127.0.0.1:8790", "chatgpt: relay", "apiKey: bad", "gemini: http://example.org", "chatgpt: https://user:secret@example.org",
+  assert.deepEqual(await load("cloud:\n  chatgpt: {relay: https://relay.example.org}"), { chatgptRelay: "https://relay.example.org" });
+  for (const value of ["chatgpt: {relay: http://example.org}", "chatgpt: {relay: https://example.org, token: bad}",
+    "chatgpt: {relay: https://example.org/path}", "chatgpt: {relay: https://name:pw@example.org}", "claude: http://127.0.0.1:8790", "chatgpt: relay", "apiKey: bad", "gemini: http://example.org", "chatgpt: https://user:secret@example.org",
     "claude: https://example.org/?token=bad", "gemini: {secret: bad}"]) {
     await assert.rejects(load("cloud:\n  " + value), /cloud/);
   }

@@ -1,7 +1,7 @@
 // @ts-check
 
-import { personalProvider } from "../shared/cloud.mjs";
-import { callService, connectLauncher, finishSignIn, signIn } from "./cloud.mjs";
+import { isRelayOrigin, personalProvider } from "../shared/cloud.mjs";
+import { callService, connectLauncher, finishSignIn, relayAvailable, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
 import { fitPrompt, fitPersonalPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
@@ -68,6 +68,8 @@ const cloudNotice = /** @type {HTMLElement} */ (document.querySelector("#cloud-n
 const accountButton = /** @type {HTMLButtonElement} */ (document.querySelector("#cloud-account"));
 /** @type {ReturnType<typeof personalProvider>} */
 let provider;
+/** @type {ReturnType<typeof personalProvider>} */
+let hostedChoice;
 let session = "";
 let cloudModel = "";
 /** @type {AbortController | null} */
@@ -387,7 +389,10 @@ function updateCloudPanel() {
   accountButton.classList.toggle("secondary", Boolean(session || login));
   accountButton.textContent = login ? "Cancel" : session ? "Sign out" :
     "Sign in with " + provider.name;
+  const relay = provider === hostedChoice ? new URL(provider.endpoint).host : "";
   cloudNotice.textContent = login ? "Complete sign-in in the popup."
+    : relay ? (session ? "Ask sends" : "After sign-in, Ask sends") +
+      " your question and matching passages through " + relay + " to OpenAI using your ChatGPT plan. "
     : session ? "Ask sends your question and matching passages to OpenAI using your ChatGPT plan. "
     : "Sign in and approve ChatGPT plan use to ask a question.";
   if (session) {
@@ -503,7 +508,7 @@ async function changeModel() {
     console.warn("smgen-assistant: previous model did not release cleanly", error);
   } finally {
     selectedModel = nextModel ?? null;
-    const choice = personalProvider(config.cloud);
+    const choice = personalProvider(config.cloud) ?? hostedChoice;
     provider = choice && modelSelectElement.value === "smgen:" + choice.id ? choice : undefined;
     if (nextModel) {
       try { localStorage.setItem(modelKey, nextModel.id); } catch {}
@@ -836,14 +841,13 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== window.parent || typeof event.data !== "object" || event.data === null) return;
   if (event.data.type === "smgen-assistant:connect" && event.ports[0] && config && config.personalChatGPT !== false &&
-      event.data.frame === location.origin + location.pathname && !personalProvider(config.cloud)) {
+      event.data.frame === location.origin + location.pathname && !personalProvider(config.cloud) && !provider) {
     connectLauncher(event.ports[0]);
     config.cloud = { chatgpt: "http://127.0.0.1:8790" };
-    const cloud = document.createElement("optgroup");
-    cloud.label = "Cloud · Sign in";
-    cloud.append(new Option("ChatGPT", "smgen:chatgpt"));
-    modelSelectElement.append(cloud);
-    modelChoiceElement.hidden = false;
+    // An explicit launcher connection wins the readiness race. Never change
+    // the transport once a reader has selected the hosted provider.
+    if (!hostedChoice) appendChatGPT();
+    hostedChoice = undefined;
   }
   if (typeof event.data.channelId === "string") hostChannelId = event.data.channelId;
   if (event.data.type === "smgen-assistant:context" && typeof event.data.url === "string" && typeof event.data.title === "string") {
@@ -861,6 +865,24 @@ window.addEventListener("message", (event) => {
   }
 });
 
+/** Add the cloud choice last without changing the user's selected model. */
+function appendChatGPT() {
+  const cloud = document.createElement("optgroup");
+  cloud.label = "Cloud · Sign in";
+  cloud.append(new Option("ChatGPT", "smgen:chatgpt"));
+  modelSelectElement.append(cloud);
+  modelChoiceElement.hidden = false;
+}
+
+/** Keep identity-only Workers and disconnected relays out of the picker. */
+async function checkRelay() {
+  const relay = config?.cloud?.chatgptRelay;
+  if (!relay || !isRelayOrigin(relay) || location.protocol !== "https:" || !await relayAvailable(relay)) return;
+  if (!config || personalProvider(config.cloud) || hostedChoice) return;
+  hostedChoice = { id: "chatgpt", name: "ChatGPT", endpoint: relay + "/chatgpt" };
+  appendChatGPT();
+}
+
 /** Load generated data and initialize the first-question interface. */
 async function start() {
   try {
@@ -874,6 +896,7 @@ async function start() {
     configureStorageKeys(loadedConfig);
     titleElement.textContent = loadedConfig.title;
     configureModelPicker(detectedAdapter);
+    void checkRelay();
     if (!selectedModel) config = { ...loadedConfig, greeting: "Ask about this site. I’ll show matching documentation and source links without downloading a model." };
     if (evaluationMode) {
       /** @type {EvaluationWindow} */ (window).__smgenEvaluationDevice = {

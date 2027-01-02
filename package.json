@@ -33,6 +33,8 @@
     "bin",
     "dist",
     "cloud/oidc.mjs",
+    "cloud/chatgpt.mjs",
+    "cloud/relay.mjs",
     "cloud/worker.mjs",
     "cloud/wrangler.toml.example",
     "cloud/server.mjs",

@@ -55,3 +55,53 @@ for (const id of ["chatgpt", "claude", "gemini"]) {
     assert.equal(await success.text(), "Identity verified. You can close this window.");
   });
 }
+
+test("an explicit hosted relay accepts only configured frames and a fixed client", async () => {
+  const site = "https://docs.example.com";
+  const frame = site + "/project/__smgen-assistant/frame.html";
+  const env = { OAUTH_ORIGIN: origin, OAUTH_COOKIE_KEY: secret(), CHATGPT_PLAN: "direct",
+    CHATGPT_CLIENT_ID: "fixed", CHATGPT_SESSIONS: {}, ASSISTANT_FRAMES: [frame] };
+  const route = (action, page = frame) => origin + "/chatgpt/" + action + "?" + new URLSearchParams({ frame: page });
+  const ready = (settings, from = site, page = frame) => handle(new Request(route("ready", page), {
+    headers: { Origin: from }
+  }), settings);
+  for (const override of [{ CHATGPT_CLIENT_ID: "dynamic_agent_client" }, { CHATGPT_PLAN: undefined },
+    { CHATGPT_SESSIONS: undefined }, { OAUTH_COOKIE_KEY: "bad" }]) {
+    assert.equal((await ready({ ...env, ...override })).status, 404);
+  }
+  const result = await ready(env);
+  assert.deepEqual(await result.json(), { chatgpt: "plan" });
+  assert.equal(result.headers.get("Access-Control-Allow-Origin"), site);
+  assert.equal((await ready(env, "https://other.example.org")).status, 403);
+  assert.equal((await ready(env, site, site + "/other/__smgen-assistant/frame.html")).status, 403);
+  assert.equal((await handle(new Request(route("grant"), { method: "POST" }), env)).status, 404);
+  const post = (token, body) => handle(new Request(route("answer"), { method: "POST", body,
+    headers: { Origin: site, Authorization: "Bearer " + token, "Content-Type": "application/json" } }), env);
+  assert.equal((await post("raw-api-token", "{}")).status, 401);
+  env.CHATGPT_SESSIONS.idFromString = id => id;
+  const token = "a".repeat(64) + "." + secret();
+  assert.equal((await post(token, '{"messages":[]}')).status, 400);
+  assert.equal((await post(token, "x".repeat(48001))).status, 400);
+});
+
+test("a hosted client must be authorized separately and never uses loopback registration", async () => {
+  const { identity } = await import("./oidc.mjs");
+  const setup = { hostedPlan: true, client: "fixed" };
+  for (const settings of [{ ...setup, client: "dynamic_agent_client" }, { ...setup, registrationInfo: {} },
+    { hostedPlan: true }]) await assert.rejects(identity("chatgpt", origin, settings), /registered HTTPS/);
+  await assert.rejects(identity("claude", origin, setup), /registered HTTPS/);
+  await assert.rejects(identity("chatgpt", "http://127.0.0.1:8790", setup), /registered HTTPS/);
+  const issuer = "https://auth.openai.com";
+  const provider = await identity("chatgpt", origin, setup, async () => Response.json({
+    issuer, token_endpoint: issuer + "/token", authorization_endpoint: issuer + "/authorize", jwks_uri: issuer + "/keys"
+  }));
+  const next = new URL(await provider.start({ nonce: secret(), verifier: secret(), state: secret() }));
+  const params = next.searchParams;
+  assert.equal(params.get("client_id"), "fixed");
+  assert.equal(params.get("redirect_uri"), origin + "/chatgpt/callback");
+  assert.equal(params.get("code_challenge_method"), "S256");
+  assert.equal(params.get("resource"), "https://api.openai.com/v1");
+  assert.match(params.get("scope"), /resource.invoke chatgpt.tokens.use.direct/);
+  assert.doesNotMatch(params.get("scope"), /offline_access/);
+  assert(!params.has("ext_agent_host_id"));
+});

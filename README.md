@@ -12,6 +12,8 @@ Local models appear first. **Documentation** answers with excerpts and links wit
 
 The optional [personal ChatGPT integration](cloud/README.md) uses OAuth on a reader's own computer. It requires an eligible account and a local callback listener. Answers appear in the same conversation. Run `npm run chatgpt` from this checkout and open [the launcher](http://127.0.0.1:8790/) to connect a trusted site. No site registration or hosted inference service is needed for this personal setup.
 
+Sites with approved hosted ChatGPT plan access can test the [optional Cloudflare Worker relay](cloud/README.md#hosted-chatgpt-relay-experimental). Readers can use their own plan in the Assistant without a local process. This mode is off by default and has been verified with a simulated provider only.
+
 ## Requirements
 
 The build requires Node.js 20 or newer. Only local model generation requires WebGPU.

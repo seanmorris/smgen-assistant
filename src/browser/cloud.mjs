@@ -105,6 +105,7 @@ export async function signIn(endpoint, signal) {
       request.searchParams.set("frame", location.origin + location.pathname);
       window.open(request.href, "_blank", popupFeatures());
     });
+    if (ticket?.reason === "unavailable") throw new Error("The site’s ChatGPT relay could not complete sign-in. Try again or select Documentation.");
     if (ticket?.reason === "plan") throw new Error("Allow ChatGPT plan use when signing in or choose Documentation.");
     if (ticket?.reason === "model") throw new Error("No eligible model is available for this account. Choose Documentation.");
     if (typeof ticket !== "string" || !ticket) throw new Error("Sign-in was cancelled or timed out. Allow pop-ups and try again.");
@@ -139,7 +140,7 @@ export async function callService(url, credential, data, signal) {
   try {
     const response = launcher
       ? await requestViaLauncher(launcher, url.slice(url.lastIndexOf("/") + 1), credential, data, controller.signal)
-      : await fetch(url, {
+      : await fetch(serviceURL(url), {
         method: "POST", body: JSON.stringify(data), credentials: "omit", cache: "no-store",
         referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + credential }
@@ -155,4 +156,29 @@ export async function callService(url, credential, data, signal) {
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
+}
+
+/**
+ * Bind hosted requests to the same frame used in the sign-in transaction.
+ * @param {string} value
+ */
+function serviceURL(value) {
+  const url = new URL(value);
+  if (url.protocol === "https:") url.searchParams.set("frame", location.origin + location.pathname);
+  return url;
+}
+
+/**
+ * Test only the configured relay, without delaying local models or sending
+ * questions, cookies, the reading URL or any conversation history.
+ * @param {string} origin
+ */
+export async function relayAvailable(origin) {
+  try {
+    const response = await fetch(serviceURL(origin + "/chatgpt/ready"), {
+      method: "GET", redirect: "error", referrerPolicy: "no-referrer", credentials: "omit",
+      cache: "no-store", signal: AbortSignal.timeout(5000)
+    });
+    return response.ok && (await response.json()).chatgpt === "plan";
+  } catch { return false; }
 }

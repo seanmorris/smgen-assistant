@@ -1,6 +1,6 @@
 // @ts-check
 
-import { personalProvider } from "../shared/cloud.mjs";
+import { isRelayOrigin, personalProvider } from "../shared/cloud.mjs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -201,6 +201,12 @@ function cloudOptions(value) {
     // A legacy handoff or an identity-only Worker cannot answer a question.
     if (entry === false || entry === "handoff") continue;
     const message = "Expected a supported inference connection for cloud." + key;
+    if (key === "chatgpt" && entry && typeof entry === "object") {
+      const { relay } = objectValue(entry);
+      if (Object.keys(entry).length !== 1 || typeof relay !== "string" || !isRelayOrigin(relay)) throw new Error(message);
+      result.chatgptRelay = relay;
+      continue;
+    }
     if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
     const url = new URL(entry);
     if (entry !== url.origin && entry !== url.origin + "/") throw new Error(message);

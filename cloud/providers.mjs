@@ -1,5 +1,6 @@
 // Only the Node service imports this module. Keep provider credentials out of the site build.
-import { checked, identity } from "./oidc.mjs";
+import { identity } from "./oidc.mjs";
+import { planAccount, planAnswer } from "./chatgpt.mjs";
 export { secret } from "./oidc.mjs";
 import { createHash, randomUUID, webcrypto } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -9,7 +10,6 @@ import { join } from "node:path";
 // shared OIDC code and jose use the standard global in this process.
 globalThis.crypto ??= webcrypto;
 
-const resource = "https://api.openai.com/v1";
 const digest = value => createHash("sha256").update(value).digest("base64url");
 
 // Only store a host ID and the issued registration for a single-user ChatGPT installation.
@@ -55,52 +55,12 @@ export async function makeProvider(id, origin, env, fetcher = fetch, keySet) {
     async finish(tx, params) {
       const { subject, clientId, tokens } = await (await auth).finish(tx, params);
       const who = digest(id + ":" + subject);
-      const scopes = new Set(String(tokens.scope).split(" "));
-      if (!tokens.access_token || !scopes.has("chatgpt.tokens.use.direct") || !scopes.has("resource.invoke")
-          || !(tokens.expires_in > 0)) throw Object.assign(new Error("Plan usage not authorized"), { reason: "plan" });
+      const account = await planAccount(tokens, model, fetcher);
       await registrationInfo.remember(clientId, subject);
-      const catalog = await checked(fetcher, resource + "/models", {
-        headers: { Authorization: "Bearer " + tokens.access_token }
-      });
-      const selected = (await catalog.json()).models.find(item =>
-        item.visibility === "list" && typeof item.slug === "string" && item.slug && (!model || item.slug === model));
-      if (!selected?.slug) throw Object.assign(new Error("No eligible ChatGPT model"), { reason: "model" });
-      return { who, plan: true, model: selected.slug, displayName: selected.display_name || selected.slug, token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 };
+      return { who, ...account };
     },
     async answer(account, messages, signal) {
-      const [{ content: system }, { content: question }] = messages;
-      const headers = { "Content-Type": "application/json", Authorization: "Bearer " + account.token };
-      const body = { model: account.model, instructions: system, input: [{ role: "user", content: question }],
-        store: false, stream: true };
-      const response = await checked(fetcher, resource + "/responses", { method: "POST", headers, body: JSON.stringify(body), signal });
-      return completedResponse(response);
+      return planAnswer(account, messages, signal, fetcher);
     }
   };
-}
-
-// Responses API streams may split JSON and UTF-8 sequences across transport chunks.
-// Only complete text can enter the assistant's grounding checks.
-async function completedResponse(response) {
-  let buffer = "", answer = "";
-  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-    buffer += chunk;
-    if (buffer.length > 1000000) throw new Error("Oversized stream event");
-    const lines = buffer.split("\n");
-    buffer = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const event = JSON.parse(line.slice(5));
-      if (event.type === "response.output_text.delta") answer += event.delta;
-      if (answer.length > 16000) throw new Error("Oversized answer");
-      if (event.type === "response.completed") return answer;
-      if (["response.failed", "response.incomplete", "error"].includes(event.type)) {
-        const code = event.response?.error?.code ?? event.code;
-        if (code === "subscription_sharing_usage_limit_exceeded") {
-          throw Object.assign(new Error("Plan limit reached"), { status: 429 });
-        }
-        throw new Error("Incomplete response");
-      }
-    }
-  }
-  throw new Error("Interrupted response");
 }

@@ -61,3 +61,17 @@ for a single-site configuration.
 OpenAI requires a [loopback callback](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 for this flow. A hosted service that offers plan access without a reader's
 local application has a [separate application process](https://openai.com/form/sign-in-with-chatgpt-interest/).
+
+
+## Hosted sites
+
+The experimental [Cloudflare Worker relay](https://github.com/seanmorris/smgen-assistant/blob/master/cloud/README.md#hosted-chatgpt-relay-experimental)
+lets a site operator with approved hosted ChatGPT plan access offer the
+same popup and in-panel answers without a local launcher. Ordinary website
+sign-in alone cannot enable this. The hosted integration has been tested
+with a simulated provider. Check the terms of your hosted client before
+enabling it.
+
+The panel names the relay before you sign in. Asking a question sends the
+question and matching excerpts through that relay to OpenAI. This includes
+content from private documentation, so check what you can share.

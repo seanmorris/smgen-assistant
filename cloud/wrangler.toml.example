@@ -8,3 +8,16 @@ OAUTH_ORIGIN = "https://login.example.org"
 # CHATGPT_CLIENT_ID = ""
 # CLAUDE_CLIENT_ID = ""
 # GEMINI_CLIENT_ID = ""
+
+# Enable only for a fixed HTTPS client with approved ChatGPT plan access.
+# CHATGPT_PLAN = "direct"
+# ASSISTANT_FRAMES = ["https://example.org/docs/__smgen-assistant/frame.html"]
+# CHATGPT_MODEL = "optional-account-model-slug"
+
+# [[durable_objects.bindings]]
+# name = "CHATGPT_SESSIONS"
+# class_name = "ChatGPTSession"
+
+# [[migrations]]
+# tag = "assistant-v1"
+# new_sqlite_classes = ["ChatGPTSession"]

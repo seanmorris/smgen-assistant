@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { readPrompt } from "./chatgpt.mjs";
 import { makeProvider, secret } from "./providers.mjs";
 
 const minute = 60000;
@@ -23,21 +24,6 @@ export async function configure(env) {
     throw new Error("Set a loopback port and CHATGPT_PLAN_DIR for personal use");
   const providers = new Map([["chatgpt", await makeProvider("chatgpt", origin.origin, env)]]);
   return { origin, frame, providers };
-}
-
-async function readPrompt(request) {
-  let size = 0;
-  const bytes = [];
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > 48000) throw new Error("Prompt too large");
-    bytes.push(chunk);
-  }
-  const { messages } = JSON.parse(Buffer.concat(bytes).toString("utf8"));
-  if (!Array.isArray(messages) || messages.length !== 2 || messages[0]?.role !== "system" || messages[1]?.role !== "user"
-      || messages.some(item => typeof item.content !== "string" || !item.content.trim())
-      || messages[0].content.length > 12000 || messages[1].content.length > 4000) throw new Error("Invalid prompt");
-  return messages.map(({ role, content }) => ({ role, content }));
 }
 
 // One short-lived memory store for a single Node process. No provider tokens or
