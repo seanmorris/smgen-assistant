@@ -82,8 +82,7 @@ https://example.github.io/project/__smgen-assistant/lotus.svg
 
 Check that the launcher appears with and without WebGPU, the iframe loads
 only after activation and all assistant assets resolve under the repository
-path. For [cloud sign-in](cloud.html), register each callback on the
-Worker’s own HTTPS origin.
+path. The public build requires no OAuth client or credentials.
 
 GitHub Pages serves the site over HTTPS, which satisfies the secure-context
 requirement for WebGPU.

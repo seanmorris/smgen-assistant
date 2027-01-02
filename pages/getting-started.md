@@ -24,7 +24,7 @@ The authoring environment needs:
 - enough disk space for the package and generated browser bundle
 
 Local generation requires a compatible WebGPU device. Documentation
-search and [cloud options](cloud.html) work without WebGPU.
+search works without WebGPU.
 
 ## Install the Package
 

@@ -51,9 +51,10 @@ export async function makeProvider(id, origin, env, fetcher = fetch, keySet) {
       const catalog = await checked(fetcher, resource + "/models", {
         headers: { Authorization: "Bearer " + tokens.access_token }
       });
-      const selected = (await catalog.json()).models.find(item => item.visibility === "list" && (!model || item.slug === model));
+      const selected = (await catalog.json()).models.find(item =>
+        item.visibility === "list" && typeof item.slug === "string" && item.slug && (!model || item.slug === model));
       if (!selected?.slug) throw new Error("No eligible ChatGPT model");
-      return { who, plan: true, model: selected.slug, token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 };
+      return { who, plan: true, model: selected.slug, displayName: selected.display_name || selected.slug, token: tokens.access_token, expires: Date.now() + tokens.expires_in * 1000 };
     },
     async answer(account, messages, signal) {
       const [{ content: system }, { content: question }] = messages;
@@ -81,7 +82,13 @@ async function completedResponse(response) {
       if (event.type === "response.output_text.delta") answer += event.delta;
       if (answer.length > 16000) throw new Error("Oversized answer");
       if (event.type === "response.completed") return answer;
-      if (["response.failed", "response.incomplete", "error"].includes(event.type)) throw new Error("Incomplete response");
+      if (["response.failed", "response.incomplete", "error"].includes(event.type)) {
+        const code = event.response?.error?.code ?? event.code;
+        if (code === "subscription_sharing_usage_limit_exceeded") {
+          throw Object.assign(new Error("Plan limit reached"), { status: 429 });
+        }
+        throw new Error("Incomplete response");
+      }
     }
   }
   throw new Error("Interrupted response");

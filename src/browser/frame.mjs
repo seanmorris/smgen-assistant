@@ -1,10 +1,10 @@
 // @ts-check
 
-import { personalEndpoint, providers } from "../shared/cloud.mjs";
-import { callService, finishSignIn, popupFeatures, reviewPrompt, signIn } from "./cloud.mjs";
+import { personalProvider } from "../shared/cloud.mjs";
+import { callService, finishSignIn, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
-import { fitPrompt, fitPersonalPrompt, promptMessages, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
+import { fitPrompt, fitPersonalPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
 import { adapterCompatibilityIssue, buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "./model-selection.mjs";
 import { renderMarkdown } from "./render.mjs";
 
@@ -66,10 +66,8 @@ let recommendedModel = null;
 const cloudPanel = /** @type {HTMLElement} */ (document.querySelector("#cloud-panel"));
 const cloudNotice = /** @type {HTMLElement} */ (document.querySelector("#cloud-notice"));
 const accountButton = /** @type {HTMLButtonElement} */ (document.querySelector("#cloud-account"));
-/** @type {typeof providers[number] | undefined} */
+/** @type {ReturnType<typeof personalProvider>} */
 let provider;
-let endpoint = "";
-let oauth = "";
 let session = "";
 let cloudModel = "";
 /** @type {AbortController | null} */
@@ -286,7 +284,7 @@ function showRetry(article, question, message) {
   retry.textContent = "Try again";
   const mode = modelSelectElement.value;
   retry.addEventListener("click", () => {
-    if (generation || mode !== modelSelectElement.value || (endpoint && !session)) {
+    if (generation || mode !== modelSelectElement.value || (provider && !session)) {
       liveStatusElement.textContent = "Return to the original model and sign in if needed before retrying.";
       return;
     }
@@ -304,7 +302,7 @@ function showRetry(article, question, message) {
  */
 function setWorking(working) {
   questionElement.disabled = working || !config;
-  submitButton.disabled = questionElement.disabled || Boolean(endpoint && !session);
+  submitButton.disabled = questionElement.disabled || Boolean(provider && !session);
   accountButton.disabled = working;
   modelSelectElement.disabled = working || !config;
   submitButton.hidden = Boolean(generation);
@@ -355,8 +353,6 @@ function configureModelPicker(adapter) {
     ? storedModel : recommendedModel;
   const local = document.createElement("optgroup");
   local.label = "On this device";
-  const cloud = document.createElement("optgroup");
-  cloud.label = "Cloud · Sign in";
   for (const model of models) {
     const issue = adapter ? adapterCompatibilityIssue(adapter, model, deviceMemoryGB) : "Local AI unavailable on this device.";
     const option = document.createElement("option");
@@ -370,35 +366,30 @@ function configureModelPicker(adapter) {
   }
   local.append(new Option("Documentation · No download", "smgen:docs"));
   modelSelectElement.replaceChildren(local);
-  for (const choice of providers) {
-    const service = config.cloud?.[choice.id];
-    if (service) cloud.append(new Option(choice.name + (personalEndpoint(choice.id, service) ? "" : " ↗"), "smgen:" + choice.id));
+  const choice = personalProvider(config.cloud);
+  if (choice) {
+    const cloud = document.createElement("optgroup");
+    cloud.label = "Cloud · Sign in";
+    cloud.append(new Option(choice.name, "smgen:" + choice.id));
+    modelSelectElement.append(cloud);
   }
-  if (cloud.children.length) modelSelectElement.append(cloud);
   modelSelectElement.value = selectedModel?.id ?? "smgen:docs";
-  modelChoiceElement.hidden = !adapter && !cloud.children.length;
+  modelChoiceElement.hidden = !adapter && !choice;
   modelNoteElement.textContent = selectedModel ? modelNote(selectedModel) : documentationNote;
 }
 
 /** State exactly what pressing Ask will share. Selecting a provider never starts sign-in. */
 function updateCloudPanel() {
   cloudPanel.hidden = !provider;
-  submitButton.textContent = provider && !endpoint ? "Review" : "Ask";
   if (!provider) return;
   accountButton.hidden = false;
-  if (!endpoint) {
-    accountButton.classList.remove("secondary");
-    accountButton.textContent = oauth ? "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name) + " ↗"
-      : "Sign in to " + provider.name + " ↗";
-    cloudNotice.textContent = (oauth ? "Sign-in via " + new URL(oauth).host + ". " : "") +
-      "Sign in on the provider’s site. Use Review to copy your prompt into " + provider.name + ".";
-    return;
-  }
+  accountButton.toggleAttribute("data-oai-siwc-button", !session && !login);
   accountButton.classList.toggle("secondary", Boolean(session || login));
   accountButton.textContent = login ? "Cancel" : session ? "Sign out" :
-    "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name);
+    "Sign in with " + provider.name;
   cloudNotice.textContent = login ? "Complete sign-in in the popup."
-    : "Ask sends your question and matching passages through your local listener to ChatGPT using your plan. ";
+    : session ? "Ask sends your question and matching passages to OpenAI using your ChatGPT plan. "
+    : "Sign in and approve ChatGPT plan use to ask a question.";
   if (session) {
     const manage = document.createElement("a");
     manage.textContent = "Manage usage";
@@ -414,16 +405,13 @@ function updateCloudPanel() {
 function disconnect() {
   login?.abort();
   login = null;
-  if (session) void callService(endpoint + "/logout", session, {}).catch(() => {});
+  if (session && provider) void callService(provider.endpoint + "/logout", session, {}).catch(() => {});
   session = "";
+  cloudModel = "";
 }
 
 accountButton.addEventListener("click", async () => {
   if (generation || !provider) return;
-  if (!endpoint) {
-    window.open(oauth || provider.login, "_blank", popupFeatures());
-    return;
-  }
   if (session || login) {
     disconnect();
     updateCloudPanel();
@@ -434,7 +422,7 @@ accountButton.addEventListener("click", async () => {
   login = attempt;
   updateCloudPanel();
   try {
-    const handle = await signIn(endpoint, attempt.signal);
+    const handle = await signIn(provider.endpoint, attempt.signal);
     if (attempt.signal.aborted) return;
     session = handle.session;
     cloudModel = handle.model;
@@ -515,11 +503,8 @@ async function changeModel() {
     console.warn("smgen-assistant: previous model did not release cleanly", error);
   } finally {
     selectedModel = nextModel ?? null;
-    provider = providers.find((choice) => modelSelectElement.value === "smgen:" + choice.id);
-    const service = provider && config.cloud?.[provider.id];
-    endpoint = provider ? personalEndpoint(provider.id, service) : "";
-    oauth = provider && service && service.startsWith("https://") && URL.canParse(service) && new URL(service).origin === service
-      ? service + "/" + provider.id + "/login" : "";
+    const choice = personalProvider(config.cloud);
+    provider = choice && modelSelectElement.value === "smgen:" + choice.id ? choice : undefined;
     if (nextModel) {
       try { localStorage.setItem(modelKey, nextModel.id); } catch {}
     }
@@ -623,7 +608,7 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
  * @param {string} [suppliedQuestion]
  */
 async function askQuestion(suppliedQuestion) {
-  if (!config || !corpus || generation || (endpoint && !session)) return;
+  if (!config || !corpus || generation || (provider && !session)) return;
   const question = (suppliedQuestion ?? questionElement.value).trim();
   const startedAt = performance.now();
   if (!question) return;
@@ -638,25 +623,6 @@ async function askQuestion(suppliedQuestion) {
   const retrieved = retrieveChunks(corpus.chunks, question, {
     ...config.retrieval, currentUrl: pageContext.url, previousQuery: previousQuestion
   });
-  if (provider && !endpoint) {
-    const prompt = retrieved.length ? promptMessages(question, retrieved).map((message) => message.content).join("\n\n") : question;
-    const choice = provider;
-    reviewPrompt(choice, prompt, (reply) => {
-      const user = /** @type {TranscriptMessage} */ ({ role: "user", content: question });
-      const answer = /** @type {TranscriptMessage} */ ({
-        role: "assistant", content: "**Pasted reply · " + choice.name + "**\n\n" + reply, sources: sourceLinks(retrieved)
-      });
-      transcript.push(user, answer);
-      transcript = transcript.slice(-20);
-      storeTranscript();
-      appendMessage(user);
-      appendMessage(answer);
-      questionElement.value = "";
-      questionElement.dispatchEvent(new Event("input"));
-      questionElement.focus();
-    });
-    return;
-  }
   questionElement.value = "";
   characterCountElement.textContent = `0 / ${MAX_QUESTION_CHARACTERS}`;
   appendMessage({ role: "user", content: question });
@@ -682,7 +648,7 @@ async function askQuestion(suppliedQuestion) {
     return;
   }
 
-  const activity = activityMessage(engine ? "Preparing sources…" : "Starting the assistant…");
+  const activity = activityMessage(engine || provider ? "Preparing sources…" : "Starting the assistant…");
   const reusedEngine = Boolean(engine);
   generation = new AbortController();
   setWorking(true);
@@ -744,11 +710,13 @@ async function askQuestion(suppliedQuestion) {
       finishReason = await module.streamAnswer(activeEngine, fitted.messages, (text) => {
         assistantMessage.content += text;
       }, generation.signal, (value) => { usage = value; });
-    } else {
-      const result = await callService(endpoint + "/answer", session, { messages: fitted.messages }, generation.signal);
+    } else if (provider) {
+      const result = await callService(provider.endpoint + "/answer", session, { messages: fitted.messages }, generation.signal);
       if (!result.answer) throw new Error("No complete answer was returned.");
       assistantMessage.content = result.answer;
       finishReason = "stop";
+    } else {
+      throw new Error("Select an available model.");
     }
     const generationFinishedAt = performance.now();
     if (generation.signal.aborted) throw new DOMException("The answer was stopped.", "AbortError");
@@ -794,7 +762,7 @@ async function askQuestion(suppliedQuestion) {
       activity.article.textContent = "Answer stopped.";
     } else if (provider) {
       if (error instanceof DOMException && error.name === "NotAllowedError") {
-        session = "";
+        disconnect();
         updateCloudPanel();
       }
       showRetry(activity.article, question, error instanceof Error ? error.message : "Cloud request failed.");

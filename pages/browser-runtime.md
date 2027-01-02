@@ -17,16 +17,15 @@ The initial page loads a small script and the assistant configuration.
 1. The loader fetches `config.json` and shows the lotus launcher.
 2. Opening the launcher loads the iframe and corpus. The frame checks WebGPU
    features and memory before recommending a local model.
-3. Without a compatible model, the frame selects Documentation. Cloud
-   choices always follow the local options.
+3. Without a compatible model, the frame selects Documentation.
 4. WebLLM starts only when the visitor asks a question with a local model.
-   [Cloud sign-in](cloud.html) works independently of WebGPU.
+   An optional [personal ChatGPT connection](cloud.html) works independently of WebGPU.
 
 ### iPhone and iPad
 
 On iPhone and iPad the frame skips GPU detection entirely. It ignores saved
 model choices and uses excerpts with source links. The picker remains
-available when cloud options are enabled.
+available when a personal connection is configured.
 
 This conservative default avoids starting a model on devices where adapter
 limits do not establish that a browser tab has enough memory. It also applies

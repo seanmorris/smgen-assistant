@@ -146,7 +146,7 @@ test("SMGen finalize context supplies staged build paths", async () => {
   }
 });
 
-test("cloud choices default to manual handoff and only publish explicit origins", async t => {
+test("cloud choices require an inference connection and never publish login-only entries", async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "assistant-cloud-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const load = async (/** @type {string} */ yaml) => {
@@ -155,10 +155,13 @@ test("cloud choices default to manual handoff and only publish explicit origins"
     assert.equal(result.help, false);
     if (!result.help) return result.config.publicConfig.cloud;
   };
-  assert.deepEqual(await load("title: Help"), { chatgpt: "handoff", claude: "handoff", gemini: "handoff" });
+  assert.deepEqual(await load("title: Help"), {});
   assert.deepEqual(await load("cloud: false"), {});
+  assert.deepEqual(await load("cloud: true"), {});
+  assert.deepEqual(await load("cloud:\n  chatgpt: handoff\n  claude: handoff\n  gemini: handoff"), {});
+  assert.deepEqual(await load("cloud:\n  chatgpt: https://login.example.org"), {});
   assert.deepEqual(await load("cloud:\n  claude: https://chat.example.org/\n  gemini: handoff"),
-    { claude: "https://chat.example.org", gemini: "handoff" });
+    {});
   assert.deepEqual(await load("cloud:\n  chatgpt: http://127.0.0.1:8790"), { chatgpt: "http://127.0.0.1:8790" });
   for (const value of ["claude: http://127.0.0.1:8790", "chatgpt: relay", "apiKey: bad", "gemini: http://example.org", "chatgpt: https://user:secret@example.org",
     "claude: https://example.org/?token=bad", "gemini: {secret: bad}"]) {

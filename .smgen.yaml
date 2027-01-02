@@ -32,8 +32,8 @@ LLMS:
   title: smgen-assistant
   summary: Build a private in-browser assistant for static SMGen documentation.
   details: |
-    Retrieval and local generation run in the visitor’s browser. Readers
-    can choose ChatGPT, Claude or Gemini from the model list.
+    Retrieval and local generation run in the visitor’s browser.
+    Documentation mode returns excerpts and source links without a model download.
   sections:
     start:
       title: Start Here

@@ -46,7 +46,9 @@ export async function identity(id, origin, { client, clientSecret, registrationI
       const code = params.get("code");
       const issued = params.get("client_id");
       const clientId = plan && tx.client === "dynamic_agent_client" ? issued : tx.client;
-      if (!code || !clientId || params.has("error") || (issued && issued !== clientId)
+      if (!code || !clientId || clientId === "dynamic_agent_client" || params.has("error")
+          || params.getAll("code").length !== 1 || params.getAll("client_id").length > 1
+          || (issued !== null && issued !== clientId)
           || ((id === "claude" || params.has("iss")) && params.get("iss") !== issuer)) throw new Error("Sign-in declined");
       const grant = {
         grant_type: "authorization_code", code, client_id: clientId, redirect_uri: redirect, code_verifier: tx.verifier,
