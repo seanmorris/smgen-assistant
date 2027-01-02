@@ -1,6 +1,6 @@
 // @ts-check
 
-import { adapterCompatibilityIssue } from "./model-selection.mjs";
+import { adapterCompatibilityIssue, prefersDocumentationAnswers } from "./model-selection.mjs";
 
 export const MAX_RESPONSE_CHARACTERS = 1200;
 
@@ -283,6 +283,7 @@ export async function releaseAssistantEngine(engine) {
  * @param {number | null} [deviceMemoryGB]
  */
 async function checkModelSupport(model, deviceMemoryGB = null) {
+  if (prefersDocumentationAnswers(navigator)) throw new Error("This device uses documentation answers without downloading a language model.");
   if (!("gpu" in navigator)) throw new Error("This browser does not provide WebGPU.");
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("This browser could not find a WebGPU adapter.");

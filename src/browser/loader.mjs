@@ -1,6 +1,6 @@
 // @ts-check
 
-import { adapterCompatibilityIssue } from "./model-selection.mjs";
+import { adapterCompatibilityIssue, prefersDocumentationAnswers } from "./model-selection.mjs";
 
 /** @typedef {import('../shared/types.mjs').PublicAssistantConfig} PublicAssistantConfig */
 
@@ -26,15 +26,18 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
 
   /** Check whether this browser can run at least one configured model. */
   const supportsConfiguredModel = async () => {
-    if (!("gpu" in navigator)) return false;
+    const documentationOnly = prefersDocumentationAnswers(navigator);
+    if (!documentationOnly && !("gpu" in navigator)) return false;
     try {
       const [response, adapter] = await Promise.all([
         fetch(new URL("config.json", assetBase), { cache: "no-cache", credentials: "same-origin" }),
-        navigator.gpu.requestAdapter({ powerPreference: "high-performance" })
+        documentationOnly ? null : navigator.gpu.requestAdapter({ powerPreference: "high-performance" })
       ]);
-      if (!response.ok || !adapter) return false;
+      if (!response.ok) return false;
       const config = /** @type {PublicAssistantConfig} */ (await response.json());
       loadedConfig = config;
+      if (documentationOnly) return true;
+      if (!adapter) return false;
       const models = Array.isArray(config.models) && config.models.length ? config.models : [config.model];
       const deviceMemoryGB = /** @type {Navigator & {deviceMemory?: number}} */ (navigator).deviceMemory ?? null;
       return models.some((model) => model && adapterCompatibilityIssue(adapter, model, deviceMemoryGB) === null);
@@ -105,7 +108,7 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
 
   const style = document.createElement("style");
   style.textContent = `
-.smgen-assistant-launcher{--smgen-lotus-fill:#fff;position:fixed;right:1rem;bottom:1rem;z-index:2147483000;display:grid;place-items:center;width:3.25rem;height:3.25rem;padding:.42rem;border:1px solid #111923;border-radius:50%;background:#111923;color:#fff;box-shadow:0 5px 22px #0005;cursor:pointer}
+.smgen-assistant-launcher{--smgen-lotus-fill:#fff;box-sizing:border-box;position:fixed;right:calc(var(--smgen-viewport-right,0px) + 1rem);bottom:calc(var(--smgen-viewport-bottom,0px) + max(1rem,env(safe-area-inset-bottom)));z-index:2147483000;display:grid;place-items:center;width:3.25rem;height:3.25rem;padding:.42rem;border:1px solid #111923;border-radius:50%;background:#111923;color:#fff;box-shadow:0 5px 22px #0005;cursor:pointer}
 .smgen-assistant-launcher[data-theme=dark]{--smgen-lotus-fill:#111923;border-color:#fff;background:#fff;color:#111923}
 .smgen-assistant-launcher[hidden]{display:none}
 .smgen-assistant-launcher-icon{display:block;width:2.35rem;height:auto;overflow:visible;pointer-events:none}
@@ -116,14 +119,14 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
 .smgen-lotus-petal-inner-right{--smgen-lotus-angle:30deg}
 .smgen-assistant-launcher.is-open .smgen-lotus-petal{transform:rotate(var(--smgen-lotus-angle))}
 .smgen-assistant-launcher:focus-visible,.smgen-assistant-resize:focus-visible{outline:3px solid #64b5f6;outline-offset:3px}
-.smgen-assistant-shell{--smgen-assistant-surface:#fff;--smgen-assistant-text:#182536;--smgen-assistant-border:#b9c4d0;position:fixed;right:1rem;bottom:5rem;z-index:2147482999;min-width:20rem;min-height:22.5rem;max-width:calc(100vw - 2rem);max-height:calc(100dvh - 6rem);border-radius:.75rem;background:var(--smgen-assistant-surface);box-shadow:0 10px 40px #0006}
+.smgen-assistant-shell{--smgen-assistant-surface:#fff;--smgen-assistant-text:#182536;--smgen-assistant-border:#b9c4d0;box-sizing:border-box;position:fixed;right:calc(var(--smgen-viewport-right,0px) + 1rem);bottom:calc(var(--smgen-viewport-bottom,0px) + 5rem);z-index:2147482999;min-width:min(20rem,calc(var(--smgen-viewport-width,100vw) - 2rem));min-height:min(22.5rem,calc(var(--smgen-viewport-height,100dvh) - 6rem));max-width:calc(var(--smgen-viewport-width,100vw) - 2rem);max-height:calc(var(--smgen-viewport-height,100dvh) - 6rem);border-radius:.75rem;background:var(--smgen-assistant-surface);box-shadow:0 10px 40px #0006}
 .smgen-assistant-shell[data-theme=dark]{--smgen-assistant-surface:#111923;--smgen-assistant-text:#edf4fa;--smgen-assistant-border:#344354}
 .smgen-assistant-shell[hidden]{display:none}
 .smgen-assistant-frame{display:block;width:100%;height:100%;border:0;border-radius:inherit;background:var(--smgen-assistant-surface)}
 .smgen-assistant-resize{position:absolute;left:-.45rem;top:-.45rem;z-index:1;width:1.4rem;height:1.4rem;border:1px solid var(--smgen-assistant-border);border-radius:50%;background:var(--smgen-assistant-surface);color:var(--smgen-assistant-text);box-shadow:0 2px 8px #0004;cursor:nwse-resize;font:700 .8rem/1 system-ui;padding:0;touch-action:none}
-.smgen-assistant-shell.is-maximized{inset:.5rem .5rem 4.75rem;width:auto!important;height:auto!important;max-width:none;max-height:none}
+.smgen-assistant-shell.is-maximized{inset:calc(var(--smgen-viewport-top,0px) + .5rem) calc(var(--smgen-viewport-right,0px) + .5rem) calc(var(--smgen-viewport-bottom,0px) + 4.75rem) calc(var(--smgen-viewport-left,0px) + .5rem);width:auto!important;height:auto!important;min-width:0;min-height:0;max-width:none;max-height:none}
 .smgen-assistant-shell.is-maximized .smgen-assistant-resize{display:none}
-@media(max-width:34rem){.smgen-assistant-shell{inset:.5rem .5rem 4.75rem;width:auto!important;height:auto!important;min-width:0;min-height:0;max-width:none;max-height:none}.smgen-assistant-resize{display:none}}
+@media(max-width:34rem){.smgen-assistant-shell{inset:calc(var(--smgen-viewport-top,0px) + .5rem) calc(var(--smgen-viewport-right,0px) + .5rem) calc(var(--smgen-viewport-bottom,0px) + 4.75rem) calc(var(--smgen-viewport-left,0px) + .5rem);width:auto!important;height:auto!important;min-width:0;min-height:0;max-width:none;max-height:none}.smgen-assistant-resize{display:none}}
 @media(prefers-reduced-motion:no-preference){
   .smgen-assistant-launcher{transition:transform .15s ease}
   .smgen-assistant-launcher:hover{transform:scale(1.04)}
@@ -162,12 +165,31 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
    * @param {{width: number, height: number}} requested
    */
   const clampSize = (requested) => ({
-    width: Math.max(minimumWidth, Math.min(requested.width, Math.max(minimumWidth, window.innerWidth - 32))),
-    height: Math.max(minimumHeight, Math.min(requested.height, Math.max(minimumHeight, window.innerHeight - 32)))
+    width: Math.min(Math.max(minimumWidth, requested.width), Math.max(1, (window.visualViewport?.width ?? window.innerWidth) - 32)),
+    height: Math.min(Math.max(minimumHeight, requested.height), Math.max(1, (window.visualViewport?.height ?? window.innerHeight) - 96))
   });
+
+  /** Keep the panel and launcher inside the viewport when a mobile keyboard opens. */
+  const updateViewport = () => {
+    const viewport = window.visualViewport;
+    const width = viewport?.width ?? window.innerWidth;
+    const height = viewport?.height ?? window.innerHeight;
+    const left = viewport?.offsetLeft ?? 0;
+    const top = viewport?.offsetTop ?? 0;
+    const values = {
+      width, height, left, top,
+      right: Math.max(0, window.innerWidth - left - width),
+      bottom: Math.max(0, window.innerHeight - top - height)
+    };
+    for (const element of [button, shell]) {
+      if (!element) continue;
+      for (const [name, value] of Object.entries(values)) element.style.setProperty(`--smgen-viewport-${name}`, `${value}px`);
+    }
+  };
 
   /** Apply the saved custom size outside the mobile and maximized layouts. */
   const applySize = () => {
+    updateViewport();
     if (!shell) return;
     size = clampSize(size);
     shell.style.width = `${size.width}px`;
@@ -337,8 +359,12 @@ const lotusIconMarkup = /** @type {typeof globalThis & {__SMGEN_ASSISTANT_LOTUS_
     if (event.key === "Escape" && shell && !shell.hidden) close();
   });
   window.addEventListener("resize", () => {
+    updateViewport();
     if (!maximized) applySize();
   });
+  window.visualViewport?.addEventListener("resize", updateViewport);
+  window.visualViewport?.addEventListener("scroll", updateViewport);
+  updateViewport();
   window.addEventListener("message", (event) => {
     if (event.origin !== expectedOrigin || typeof event.data !== "object" || event.data === null) return;
     const sourceMatches = event.source === frame?.contentWindow;

@@ -154,6 +154,9 @@ boundaries and overlapping pages and output directories.
 
 ## Change Models
 
+iPhone and iPad browsers use documentation excerpts without a model. They hide
+the model picker and ignore saved selections.
+
 Changing the selection releases the active engine. The next question downloads
 or opens the new model. The browser stores the choice for that assistant URL,
 and WebLLM caches each downloaded model separately.

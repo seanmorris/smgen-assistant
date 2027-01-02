@@ -4,11 +4,13 @@ smgen-assistant adds a local AI documentation assistant to an [SMGen](https://se
 
 The [hosted documentation](https://seanmorris.github.io/smgen-assistant/) covers installation, configuration, content preparation, browser behavior, deployment, and development.
 
-The initial page loads one small script. It fetches the generated configuration and checks the WebGPU adapter before showing the launcher. The assistant frame, corpus, WebLLM runtime, worker, and model wait until the visitor opens the assistant. The visitor can type immediately. The first question starts the model download and continues automatically when the model is ready.
+The initial page loads one small script and fetches the generated configuration. On desktop browsers it checks the WebGPU adapter before showing the launcher. The frame and corpus wait until the visitor opens the assistant; the first question loads the model and continues when it is ready.
+
+iPhone and iPad browsers use matching documentation excerpts with source links instead of loading a language model. This mode ignores saved model selections and uses a greeting that does not promise a download. It is a conservative default: GPU feature support and a model's download size do not establish that a mobile browser tab has enough memory for generation. The panel follows the visible viewport when the on-screen keyboard opens.
 
 ## Requirements
 
-The build requires Node.js 20 or newer. Visitors need a browser with WebGPU.
+The build requires Node.js 20 or newer. Generated answers require a browser with WebGPU. Documentation answers on iPhone and iPad do not require WebGPU.
 
 The default model is `Qwen2.5-1.5B-Instruct-q4f32_1-MLC`. Its current estimate is an 880 MB download and 1,889 MB of GPU memory. The f32 build works on WebGPU adapters without the optional `shader-f16` feature. The package pins WebLLM 0.2.86. WebLLM stores model artifacts in IndexedDB to avoid Cache API failures on redirected model shards.
 
