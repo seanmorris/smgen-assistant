@@ -351,6 +351,7 @@ export async function parseBuildOptions(argv, environment = process.env, cwd = p
         model,
         models,
         cloud: cloudOptions(fileConfig.cloud),
+        ...(fileConfig.cloud === false || objectValue(fileConfig.cloud).chatgpt === false ? { personalChatGPT: false } : {}),
         retrieval: {
           maxChunks: optionalPositiveInteger(retrieval.maxChunks, "retrieval.maxChunks", DEFAULT_CONFIG.retrieval.maxChunks),
           maxCharacters: optionalPositiveInteger(retrieval.maxCharacters, "retrieval.maxCharacters", DEFAULT_CONFIG.retrieval.maxCharacters)

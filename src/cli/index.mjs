@@ -7,6 +7,7 @@ export { buildSiteAssistant } from "./build.mjs";
 
 const HELP = `Usage:
   smgen-assistant build [options]
+  smgen-assistant chatgpt          Start the personal ChatGPT launcher on this computer
 
 Options:
   --pages <directory>   Markdown source directory (default: ./pages)

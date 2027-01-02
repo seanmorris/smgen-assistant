@@ -1,7 +1,7 @@
 // @ts-check
 
 import { personalProvider } from "../shared/cloud.mjs";
-import { callService, finishSignIn, signIn } from "./cloud.mjs";
+import { callService, connectLauncher, finishSignIn, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
 import { fitPrompt, fitPersonalPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
@@ -827,10 +827,20 @@ modelSelectElement.addEventListener("change", () => void changeModel());
 maximizeButton.addEventListener("click", () => postToHost({ type: "smgen-assistant:toggle-maximize" }));
 closeButton.addEventListener("click", () => postToHost({ type: "smgen-assistant:close" }));
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !document.querySelector("dialog[open]")) postToHost({ type: "smgen-assistant:close" });
+  if (event.key === "Escape") postToHost({ type: "smgen-assistant:close" });
 });
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== window.parent || typeof event.data !== "object" || event.data === null) return;
+  if (event.data.type === "smgen-assistant:connect" && event.ports[0] && config && config.personalChatGPT !== false &&
+      event.data.frame === location.origin + location.pathname && !personalProvider(config.cloud)) {
+    connectLauncher(event.ports[0]);
+    config.cloud = { chatgpt: "http://127.0.0.1:8790" };
+    const cloud = document.createElement("optgroup");
+    cloud.label = "Cloud · Sign in";
+    cloud.append(new Option("ChatGPT", "smgen:chatgpt"));
+    modelSelectElement.append(cloud);
+    modelChoiceElement.hidden = false;
+  }
   if (typeof event.data.channelId === "string") hostChannelId = event.data.channelId;
   if (event.data.type === "smgen-assistant:context" && typeof event.data.url === "string" && typeof event.data.title === "string") {
     pageContext = { url: event.data.url, title: event.data.title };

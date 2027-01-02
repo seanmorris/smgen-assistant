@@ -1,5 +1,41 @@
 // @ts-check
 
+/** @type {MessagePort | undefined} */
+let launcher;
+
+/**
+ * Keep the personal connection in this frame for its lifetime.
+ * @param {MessagePort} port
+ */
+export function connectLauncher(port) {
+  launcher = port;
+}
+
+/**
+ * A separate reply channel lets Stop cancel a single request.
+ * @param {MessagePort} port
+ * @param {string} action
+ * @param {string} credential
+ * @param {object} data
+ * @param {AbortSignal} signal
+ * @returns {Promise<Response>}
+ */
+async function requestViaLauncher(port, action, credential, data, signal) {
+  const { port1, port2 } = new MessageChannel();
+  try {
+    return await new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => {
+        port1.postMessage("cancel");
+        reject(signal.reason);
+      }, { once: true });
+      port1.onmessage = event => resolve(new Response(event.data.body, { status: event.data.status }));
+      port.postMessage({ action, credential, body: JSON.stringify(data) }, [port2]);
+    });
+  } finally {
+    port1.close();
+  }
+}
+
 /** WebKit may report the iframe dimensions as the entire screen. */
 function popupHost() {
   try {
@@ -44,7 +80,7 @@ export function finishSignIn() {
   history.replaceState(null, "", location.pathname);
   document.body.textContent = "Sign-in finished. You can close this tab and return to the assistant.";
   const bus = new BroadcastChannel("smgen-assistant:" + channel);
-  bus.postMessage(params.get("ticket"));
+  bus.postMessage(params.get("ticket") || { reason: params.get("reason") });
   bus.close();
   window.close();
   return true;
@@ -64,8 +100,13 @@ export async function signIn(endpoint, signal) {
     const ticket = await new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       bus.onmessage = (event) => resolve(event.data);
-      window.open(endpoint + "/login?channel=" + channel, "_blank", popupFeatures());
+      const request = new URL(endpoint + "/login");
+      request.searchParams.set("channel", channel);
+      request.searchParams.set("frame", location.origin + location.pathname);
+      window.open(request.href, "_blank", popupFeatures());
     });
+    if (ticket?.reason === "plan") throw new Error("Allow ChatGPT plan use when signing in or choose Documentation.");
+    if (ticket?.reason === "model") throw new Error("No eligible model is available for this account. Choose Documentation.");
     if (typeof ticket !== "string" || !ticket) throw new Error("Sign-in was cancelled or timed out. Allow pop-ups and try again.");
     const result = await callService(endpoint + "/session", ticket, {}, signal);
     if (!result.session) throw new Error("Sign-in expired. Try again.");
@@ -96,11 +137,13 @@ export async function callService(url, credential, data, signal) {
   const stop = () => controller.abort();
   signal?.addEventListener("abort", stop);
   try {
-    const response = await fetch(url, {
-      method: "POST", body: JSON.stringify(data), credentials: "omit", cache: "no-store",
-      referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + credential }
-    });
+    const response = launcher
+      ? await requestViaLauncher(launcher, url.slice(url.lastIndexOf("/") + 1), credential, data, controller.signal)
+      : await fetch(url, {
+        method: "POST", body: JSON.stringify(data), credentials: "omit", cache: "no-store",
+        referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + credential }
+      });
     if (response.status === 401) throw new DOMException("Sign in again to continue.", "NotAllowedError");
     if (response.status === 429) throw new Error("Usage limit reached. Try again later or select Documentation.");
     if (!response.ok) throw new Error("The cloud service is unavailable. Try again or select Documentation.");
