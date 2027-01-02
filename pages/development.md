@@ -36,16 +36,11 @@ grounding, model selection, launcher states, and browser isolation.
 
 ## Test model choices locally
 
-After building, run `node eval/browser-oauth.mjs` to check static sites and
-older configurations, then `node eval/cloud-browser.mjs` to test personal
-ChatGPT sign-in, answers, cancellation and sign-out with a simulated account.
-Both tests block model downloads. Use Chromium at `/usr/bin/chromium` or
-set `BROWSER_PATH` to the executable. For WebKit, set `BROWSER=webkit`
-and point `BROWSER_PATH` to a Playwright WebKit executable.
-
-Run `node eval/personal-browser.mjs` with port 8790 available to exercise
-the launcher against two temporary HTTPS sites. It uses OpenSSL to create
-a temporary test certificate and simulates the provider.
+After building, run `node eval/browser-prompt.mjs` for a simulated browser
+model, cancellation and failure checks. Set `BROWSER_PATH` to a Chromium
+executable if it isn't installed at `/usr/bin/chromium`. To check a real
+browser, open the launcher on localhost and look for **Browser AI · Prompt API**.
+The browser might need to download its model on first use.
 
 ## Build the Package
 

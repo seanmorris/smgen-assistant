@@ -180,3 +180,17 @@ test("rendered heading matching ignores headings in code fences", () => {
   );
   assert.deepEqual(fragments, ["real", "child-id"]);
 });
+
+test("layout markup stays out of passages while code and visible prose survive", () => {
+  const [section] = chunkMarkdown([
+    '# Themes', '<section class="band"><p>Install <code>smgen</code>.</p></section>',
+    '<style>hidden { display: none }</style>', '<script>ignore this()</script>',
+    '<svg><path id="skip"></path></svg>', '<!-- private', 'comment -->',
+    'Use `<article>`.', '```html', '<p>Sample code</p>', '```'
+  ].join("\n"), "Page");
+  assert(section);
+  assert.match(section.content, /Install `smgen`\./u);
+  assert.match(section.content, /Use `<article>`\./u);
+  assert.match(section.content, /<p>Sample code<\/p>/u);
+  assert.doesNotMatch(section.content, /section|band|ignore|hidden|path|skip|private|comment/u);
+});

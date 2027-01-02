@@ -47,8 +47,6 @@
  * @property {string} greeting
  * @property {AssistantModel} model
  * @property {AssistantModel[]} models
- * @property {import("./cloud.mjs").CloudOptions} [cloud]
- * @property {boolean} [personalChatGPT]
  * @property {{maxChunks: number, maxCharacters: number}} retrieval
  */
 

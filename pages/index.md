@@ -53,7 +53,7 @@ menus:
 
 smgen-assistant adds a local documentation assistant to an
 [SMGen](https://seanmorris.github.io/smgen/) site. It builds a static search
-corpus from the site's Markdown and runs WebLLM in the visitor's browser.
+corpus from the site's Markdown and answers questions in the visitor’s browser.
 Local questions, excerpts and answers stay on that device. **Documentation**
 finds relevant passages and links without loading a model. The site runs
 entirely from static files.
@@ -62,8 +62,9 @@ entirely from static files.
 
 The build requires Node.js 20 or newer and an existing SMGen site. See the
 [SMGen installation guide](https://seanmorris.github.io/smgen/index.html) to
-create one. Local generation requires WebGPU and enough memory for one
-configured model. Other devices can use documentation excerpts.
+create one. WebLLM requires WebGPU and enough memory for one configured
+model. **Browser AI · Prompt API** appears when the browser offers its own
+on-device model. Documentation excerpts work without either.
 
 Install the package in the site project:
 
@@ -100,10 +101,9 @@ configuration. The iframe and corpus load when the visitor opens the assistant.
 ## First Question
 
 On iPhone, iPad and devices without a compatible GPU, questions return
-matching documentation excerpts by default. For a local model the first
-question starts its download. The interface reports
-the estimated download and memory use before it starts. WebLLM stores the model
-in browser storage for later visits.
+matching documentation excerpts by default. Choose a model and ask a question to start
+any required download. WebLLM displays size estimates and caches model
+artifacts. The browser manages storage for its own model.
 
 The assistant retrieves the closest Markdown sections, asks the model to
 rephrase those passages, validates the answer, and links each accepted claim

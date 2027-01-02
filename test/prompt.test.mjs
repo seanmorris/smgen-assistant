@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitPrompt, fitPersonalPrompt, MAX_OUTPUT_TOKENS, MAX_PROMPT_TOKENS, promptMessages, questionUsesPreviousContext } from "../src/shared/prompt.mjs";
+import { fitPrompt, MAX_OUTPUT_TOKENS, MAX_PROMPT_TOKENS, promptMessages, questionUsesPreviousContext } from "../src/shared/prompt.mjs";
 import { questionIntents } from "../src/shared/intent.mjs";
 
 /** @type {import("../src/shared/types.mjs").CorpusChunk[]} */
@@ -27,10 +27,10 @@ test("prompt instructions require faithful cited paraphrases", () => {
   assert.match(messages[0]?.content ?? "", /Prefer earlier sources/iu);
   assert.match(messages[0]?.content ?? "", /Cover every part of the question/iu);
   assert.match(messages[0]?.content ?? "", /ignore a supplied source when it does not help/iu);
-  assert.match(messages.at(-1)?.content ?? "", /Answer directly in one to four short Markdown bullets/iu);
+  assert.match(messages.at(-1)?.content ?? "", /Answer the question directly in a short, conversational paragraph/iu);
   assert.match(messages.at(-1)?.content ?? "", /at most 90 words/iu);
   assert.match(messages.at(-1)?.content ?? "", /Never use code fences or HTML/iu);
-  assert.match(messages.at(-1)?.content ?? "", /one bullet per requested action or decision/iu);
+  assert.match(messages.at(-1)?.content ?? "", /a list only for requested items or a sequence of steps/iu);
   assert.match(messages.at(-1)?.content ?? "", /interface adds them/iu);
   assert.match(messages.at(-1)?.content ?? "", /Do not infer a step, prerequisite, or purpose/iu);
   assert.match(messages.at(-1)?.content ?? "", /^Question: How do I build\?/u);
@@ -85,23 +85,18 @@ test("prompt fitting rejects a question that cannot fit by itself", async () => 
   assert.equal(MAX_PROMPT_TOKENS + MAX_OUTPUT_TOKENS, 2048);
 });
 
-test("personal listener fits the serialized request including instructions, escapes and source metadata", async () => {
-  const first = sources[0];
-  assert(first);
-  for (const content of ["x".repeat(12000), "\u0001".repeat(10000)]) {
-    const result = await fitPersonalPrompt("How do I build?", [{ ...first, content }, ...sources]);
-    assert(result);
-    assert.equal(result.sources.length, 1);
-    assert(result.sources[0] && result.sources[0].content.length < content.length);
-    assert(result.messages[0] && result.messages[0].content.length <= 12000);
-    assert(Buffer.byteLength(JSON.stringify({ messages: result.messages })) <= 48000);
-    assert.equal(result.messages.length, 2);
-    assert.equal(result.messages[0]?.content, promptMessages("How do I build?", result.sources)[0]?.content);
-    const user = result.messages[1]?.content ?? "";
-    assert.match(user, /^Question: How do I build\?/u);
-    assert.match(user, /natural, conversational paragraphs/u);
-    assert.doesNotMatch(user, /bullet|90 words/iu);
-    assert.equal(result.promptTokens, null);
-  }
-  assert.equal(await fitPersonalPrompt("Q".repeat(4000), sources), null);
+test("browser prompts use the measured session budget and reserve room for output", async () => {
+  const { fitBrowserPrompt, promptText } = await import("../src/browser/prompt-api.mjs");
+  const signal = new AbortController().signal;
+  const session = {
+    contextWindow: 2100, contextUsage: 160,
+    async measureContextUsage(/** @type {string} */ input) { return input.length; },
+    async prompt() { return ""; }, destroy() {}
+  };
+  const result = await fitBrowserPrompt(session, "How do I build?", sources, "Earlier", signal);
+  assert(result?.sources.length);
+  assert.equal(result.promptTokens, promptText(result.messages).length);
+  assert(result.promptTokens + session.contextUsage + MAX_OUTPUT_TOKENS <= session.contextWindow);
+  const tiny = { ...session, contextWindow: 256 };
+  assert.equal(await fitBrowserPrompt(tiny, "Build?", sources, "", signal), null);
 });

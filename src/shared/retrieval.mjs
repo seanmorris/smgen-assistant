@@ -23,6 +23,8 @@ const RELATED_TERMS = new Map([
 ]);
 const MAX_SOURCE_CHARACTERS = 1200;
 const INTENT_MATCH_BOOST = 12;
+const ARCHIVE_TOPIC = /\b(?:archive|blogger|timeline)\b/iu;
+const ARCHIVE_DETAIL = /\b(?:calendar|dates?|months?|years?)\b/iu;
 
 /**
  * Normalize text for case-insensitive local matching.
@@ -132,6 +134,12 @@ function scoreChunk(chunk, query, terms, currentUrl, intents) {
   if (/\b(?:what is|what does|what.*for|why (?:use|would)|tell me about)\b/u.test(exact) && /^(?:smgen|overview|introduction)$/u.test(heading)) {
     score += 48;
   }
+  // Prefer an annotated introduction over a generated API symbol with the same name.
+  if (/\b(?:what (?:is|does)|what.*for|tell me about)\b/u.test(exact)
+    && /^(?:getting started|introduction|overview)$/u.test(heading)
+    && chunk.intents?.includes("what") && /\bsmgen\b/u.test(exact) && /\bsmgen\b/u.test(content)) {
+    score += 64;
+  }
   if (/\b(?:where|which).*(?:put|store|write).*(?:content|page|pages|words)\b/u.test(exact) && /(?:^| > )writing pages$/u.test(heading)) {
     score += 48;
   }
@@ -156,8 +164,10 @@ function scoreChunk(chunk, query, terms, currentUrl, intents) {
   if (/\b(?:plugin|bulk|include|exclude|selector|where)\b/u.test(exact) && /menu plugins$/u.test(heading)) {
     score += 80;
   }
-  if (/\b(?:archive|blogger|timeline)\b/u.test(exact) && /\b(?:calendar|date|month|year)\b/u.test(exact) && /timeline menus$/u.test(heading)) {
-    score += 80;
+  if (ARCHIVE_TOPIC.test(exact) && ARCHIVE_DETAIL.test(exact)) {
+    if (/timeline menus$/u.test(heading) || /\btimeline\b/u.test(keywords)) score += 96;
+    else if (content.includes("smgen-timeline")) score += 60;
+    else if (!/\b(?:archive|timeline|calendar)\b/u.test(heading + " " + content)) score *= 0.2;
   }
   if (/\b(?:rss|feeds?)\b/u.test(exact) && /\b(?:article|frontmatter|membership|page|publish|releases?)\b/u.test(exact) && /select pages$/u.test(heading)) {
     score += 96;
@@ -263,8 +273,17 @@ function contentBlocks(content) {
  *
  * @param {CorpusChunk} chunk
  * @param {Array<{value: string, weight: number}>} terms
+ * @param {string} query
  */
-function focusChunk(chunk, terms) {
+function focusChunk(chunk, terms, query) {
+  // A renderer contract can mention a specific plugin alongside unrelated
+  // sample callbacks. Those callbacks do not document the plugin's behavior.
+  if (ARCHIVE_TOPIC.test(query) && ARCHIVE_DETAIL.test(query)
+    && !ARCHIVE_TOPIC.test(chunk.heading) && chunk.content.includes("smgen-timeline")) {
+    const relevant = contentBlocks(chunk.content).filter(block =>
+      !/^\s*(?:`{3,}|~{3,})/mu.test(block) && ARCHIVE_TOPIC.test(block));
+    if (relevant.length) chunk = { ...chunk, content: relevant.join("\n\n") };
+  }
   if (chunk.content.length <= MAX_SOURCE_CHARACTERS) return chunk;
   const blocks = contentBlocks(chunk.content);
   if (blocks.length < 2) {
@@ -298,7 +317,7 @@ function focusedQuery(query) {
   const asksForMenuMembership = /(?:\b(?:choose|select)\b.*\bpages?\b|\bpages?\b.*\b(?:belong|membership|opt (?:in|out))\b)/u.test(value);
   const asksForPublicUrl = /\b(?:base_url|public url|subdirectory)\b/u.test(value);
   const asksForPageFrontmatter = /\b(?:frontmatter|metadata|title|yaml)\b/u.test(value);
-  const asksForTimeline = /\b(?:archive|blogger|timeline)\b/u.test(value) && /\b(?:calendar|date|month|year)\b/u.test(value);
+  const asksForTimeline = ARCHIVE_TOPIC.test(value) && ARCHIVE_DETAIL.test(value);
   const asksForAssets = /\b(?:css|javascript|stylesheet|scripts?|static)\b/u.test(value) && /\b(?:add|custom|load|own|publish|watch)\b/u.test(value);
   const asksForTemplate = /\b(?:layout|template)\b/u.test(value) && /\b(?:custom|different|page|php)\b/u.test(value);
   const asksForMenuPlugins = /\b(?:plugin|bulk|include|exclude|selector|where)\b/u.test(value);
@@ -386,7 +405,7 @@ export function retrieveChunks(chunks, query, options) {
     }
     const [item] = remaining.splice(index, 1);
     if (!item) break;
-    const fitted = fitCandidate(selected, focusChunk(item.chunk, terms), options.maxCharacters);
+    const fitted = fitCandidate(selected, focusChunk(item.chunk, terms, searchQuery), options.maxCharacters);
     if (!fitted) continue;
     selected.push(fitted);
     sources.add(item.chunk.sourceId);

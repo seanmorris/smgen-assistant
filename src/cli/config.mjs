@@ -1,6 +1,5 @@
 // @ts-check
 
-import { personalProvider } from "../shared/cloud.mjs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -185,33 +184,6 @@ function modelOption(value, name, fallback) {
 }
 
 /**
- * Keep secrets, query strings and arbitrary provider URLs out of the static configuration.
- * @param {unknown} value
- * @returns {import("../shared/cloud.mjs").CloudOptions}
- */
-function cloudOptions(value) {
-  if (value === undefined || typeof value === "boolean") return {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected cloud provider settings");
-  /** @type {import("../shared/cloud.mjs").CloudOptions} */
-  const result = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (!["chatgpt", "claude", "gemini"].includes(key)) {
-      throw new Error("Unknown cloud setting. Keep credentials outside the site.");
-    }
-    // A legacy handoff or an identity-only Worker cannot answer a question.
-    if (entry === false || entry === "handoff") continue;
-    const message = "Expected a supported inference connection for cloud." + key;
-    if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
-    const url = new URL(entry);
-    if (entry !== url.origin && entry !== url.origin + "/") throw new Error(message);
-    if (url.protocol === "https:") continue;
-    if (key !== "chatgpt" || !personalProvider({ chatgpt: url.origin })) throw new Error(message);
-    result.chatgpt = url.origin;
-  }
-  return result;
-}
-
-/**
  * Normalize the legacy single model and the selectable model list.
  *
  * @param {Record<string, unknown>} fileConfig
@@ -350,8 +322,6 @@ export async function parseBuildOptions(argv, environment = process.env, cwd = p
         greeting: optionalString(fileConfig.greeting, "greeting", DEFAULT_CONFIG.greeting),
         model,
         models,
-        cloud: cloudOptions(fileConfig.cloud),
-        ...(fileConfig.cloud === false || objectValue(fileConfig.cloud).chatgpt === false ? { personalChatGPT: false } : {}),
         retrieval: {
           maxChunks: optionalPositiveInteger(retrieval.maxChunks, "retrieval.maxChunks", DEFAULT_CONFIG.retrieval.maxChunks),
           maxCharacters: optionalPositiveInteger(retrieval.maxCharacters, "retrieval.maxCharacters", DEFAULT_CONFIG.retrieval.maxCharacters)

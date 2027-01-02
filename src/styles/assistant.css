@@ -99,11 +99,6 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 #character-count { flex: none; }
 .visually-hidden { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 
-#cloud-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--muted); max-height: 30dvh; overflow: auto; }
-#cloud-notice { flex: 1 1 12rem; overflow-wrap: anywhere; }
-#cloud-account { min-height: 2.5rem; }
-#cloud-account.secondary { padding-inline: .55rem; }
-.composer .actions #submit { width: auto; }
 @media (max-width: 23rem) {
   .header-actions .text-button { font-size: 0; }
   .header-actions .text-button::before { content: "+"; font-size: 1.25rem; }
@@ -128,4 +123,3 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 
 @media (prefers-reduced-motion: no-preference) { .messages { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .messages { scroll-behavior: auto; } }
-#cloud-panel a { color: var(--accent); }

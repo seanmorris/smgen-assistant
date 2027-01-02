@@ -18,14 +18,23 @@ The initial page loads a small script and the assistant configuration.
 2. Opening the launcher loads the iframe and corpus. The frame checks WebGPU
    features and memory before recommending a local model.
 3. Without a compatible model, the frame selects Documentation.
-4. WebLLM starts only when the visitor asks a question with a local model.
-   An optional [personal ChatGPT connection](cloud.html) works independently of WebGPU.
+4. The frame checks the browser’s Prompt API independently. Opening the
+   panel and switching models never start model downloads.
+
+### Browser AI
+
+On HTTPS or localhost, the frame asks the browser whether it can process
+English text on device. Choose **Browser AI · Prompt API** to use it.
+If the selector shows **Download on first use**, submitting a matching
+question starts the browser-managed download. **Stop** cancels the request.
+If the browser cannot start the model, the assistant shows documentation
+excerpts. A blocked or unavailable API leaves the other choices intact.
 
 ### iPhone and iPad
 
 On iPhone and iPad the frame skips GPU detection entirely. It ignores saved
-model choices and uses excerpts with source links. The picker remains
-available when a personal connection is configured.
+model choices and uses excerpts with source links. A browser that
+offers the Prompt API still lets the reader select it explicitly.
 
 This conservative default avoids starting a model on devices where adapter
 limits do not establish that a browser tab has enough memory. It also applies
@@ -50,7 +59,7 @@ WebGPU is available only in a secure browser context. A browser normally treats
 `http://localhost` as trustworthy for local development. Publish remote sites
 over HTTPS.
 
-The loader checks requirements declared in `.smgen-assistant.yaml`. Model IDs
+The frame checks requirements declared in `.smgen-assistant.yaml`. Model IDs
 that contain `q4f16` or `q0f16` require `shader-f16`. An f32 model can run on an
 adapter that lacks that optional feature, provided its other limits fit.
 
@@ -119,5 +128,5 @@ and chunk paths.
 ### The question is rejected as too long
 
 Shorten the question. The loaded tokenizer checks the complete prompt against
-the model's 2,048-token context before generation. The assistant keeps 384
+WebLLM’s 2,048-token context before generation. The assistant keeps 384
 tokens for the answer.

@@ -1,10 +1,10 @@
 // @ts-check
 
-import { personalProvider } from "../shared/cloud.mjs";
-import { callService, connectLauncher, finishSignIn, signIn } from "./cloud.mjs";
+import { createPromptSession, fitBrowserPrompt, promptAvailability, promptText } from "./prompt-api.mjs";
+import { socialReply, isRestatement } from "../shared/conversation.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
-import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
-import { fitPrompt, fitPersonalPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
+import { documentedOrder, formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
+import { fitPrompt, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
 import { adapterCompatibilityIssue, buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "./model-selection.mjs";
 import { renderMarkdown } from "./render.mjs";
 
@@ -63,15 +63,8 @@ let models = [];
 let selectedModel = null;
 /** @type {AssistantModel | null} */
 let recommendedModel = null;
-const cloudPanel = /** @type {HTMLElement} */ (document.querySelector("#cloud-panel"));
-const cloudNotice = /** @type {HTMLElement} */ (document.querySelector("#cloud-notice"));
-const accountButton = /** @type {HTMLButtonElement} */ (document.querySelector("#cloud-account"));
-/** @type {ReturnType<typeof personalProvider>} */
-let provider;
-let session = "";
-let cloudModel = "";
-/** @type {AbortController | null} */
-let login = null;
+const promptId = "smgen:prompt";
+let promptStatus = "";
 /** @type {MLCEngineInterface | null} */
 let engine = null;
 /** @type {AbortController | null} */
@@ -284,7 +277,7 @@ function showRetry(article, question, message) {
   retry.textContent = "Try again";
   const mode = modelSelectElement.value;
   retry.addEventListener("click", () => {
-    if (generation || mode !== modelSelectElement.value || (provider && !session)) {
+    if (generation || mode !== modelSelectElement.value) {
       liveStatusElement.textContent = "Return to the original model and sign in if needed before retrying.";
       return;
     }
@@ -302,8 +295,7 @@ function showRetry(article, question, message) {
  */
 function setWorking(working) {
   questionElement.disabled = working || !config;
-  submitButton.disabled = questionElement.disabled || Boolean(provider && !session);
-  accountButton.disabled = working;
+  submitButton.disabled = questionElement.disabled;
   modelSelectElement.disabled = working || !config;
   submitButton.hidden = Boolean(generation);
   cancelButton.hidden = !generation;
@@ -348,9 +340,10 @@ function configureModelPicker(adapter) {
   try {
     stored = localStorage.getItem(modelKey) ?? "";
   } catch {}
+  const storedMode = stored === promptId || stored === "smgen:docs";
   const storedModel = models.find(({ id }) => id === stored);
   selectedModel = storedModel && adapter && adapterCompatibilityIssue(adapter, storedModel, deviceMemoryGB) === null
-    ? storedModel : recommendedModel;
+    ? storedModel : storedMode ? null : recommendedModel;
   const local = document.createElement("optgroup");
   local.label = "On this device";
   for (const model of models) {
@@ -366,77 +359,46 @@ function configureModelPicker(adapter) {
   }
   local.append(new Option("Documentation · No download", "smgen:docs"));
   modelSelectElement.replaceChildren(local);
-  const choice = personalProvider(config.cloud);
-  if (choice) {
-    const cloud = document.createElement("optgroup");
-    cloud.label = "Cloud · Sign in";
-    cloud.append(new Option(choice.name, "smgen:" + choice.id));
-    modelSelectElement.append(cloud);
-  }
+  void offerBrowserModel(local, stored === promptId && !skipGpu);
   modelSelectElement.value = selectedModel?.id ?? "smgen:docs";
-  modelChoiceElement.hidden = !adapter && !choice;
+  modelChoiceElement.hidden = !adapter;
   modelNoteElement.textContent = selectedModel ? modelNote(selectedModel) : documentationNote;
 }
 
-/** State exactly what pressing Ask will share. Selecting a provider never starts sign-in. */
-function updateCloudPanel() {
-  cloudPanel.hidden = !provider;
-  if (!provider) return;
-  accountButton.hidden = false;
-  accountButton.toggleAttribute("data-oai-siwc-button", !session && !login);
-  accountButton.classList.toggle("secondary", Boolean(session || login));
-  accountButton.textContent = login ? "Cancel" : session ? "Sign out" :
-    "Sign in with " + provider.name;
-  cloudNotice.textContent = login ? "Complete sign-in in the popup."
-    : session ? "Ask sends your question and matching passages to OpenAI using your ChatGPT plan. "
-    : "Sign in and approve ChatGPT plan use to ask a question.";
-  if (session) {
-    const manage = document.createElement("a");
-    manage.textContent = "Manage usage";
-    manage.href = "https://chatgpt.com/settings/usage";
-    manage.target = "_blank";
-    manage.rel = "noopener noreferrer";
-    cloudNotice.append(manage);
+/** Check browser support without starting a session or delaying documentation search.
+ * @param {HTMLOptGroupElement} group
+ * @param {boolean} restore
+ */
+async function offerBrowserModel(group, restore) {
+  const state = await promptAvailability();
+  if (!state) return;
+  const option = new Option("", promptId);
+  group.insertBefore(option, group.lastElementChild);
+  setPromptStatus(state);
+  modelChoiceElement.hidden = false;
+  if (restore && state === "available" && !generation && !selectedModel && modelSelectElement.value === "smgen:docs") {
+    modelSelectElement.value = promptId;
+    statusElement.textContent = modelStatus();
   }
-  statusElement.textContent = provider.name + " · " + (session && cloudModel ? cloudModel : "Cloud");
 }
 
-/** Forget this frame's session before switching providers, even when the service is offline. */
-function disconnect() {
-  login?.abort();
-  login = null;
-  if (session && provider) void callService(provider.endpoint + "/logout", session, {}).catch(() => {});
-  session = "";
-  cloudModel = "";
+/** Show who manages the download before the first question.
+ * @param {string} state
+ */
+function setPromptStatus(state) {
+  const option = modelSelectElement.querySelector('option[value="smgen:prompt"]');
+  const detail = state === "downloadable" ? " · Download on first use" : state === "downloading" ? " · Downloading" : "";
+  promptStatus = state === "downloadable" ? "Ask to download the browser model" :
+    state === "downloading" ? "Browser model downloading" : "Browser model ready";
+  if (option) option.textContent = "Browser AI · Prompt API" + detail;
 }
 
-accountButton.addEventListener("click", async () => {
-  if (generation || !provider) return;
-  if (session || login) {
-    disconnect();
-    updateCloudPanel();
-    setWorking(false);
-    return;
-  }
-  const attempt = new AbortController();
-  login = attempt;
-  updateCloudPanel();
-  try {
-    const handle = await signIn(provider.endpoint, attempt.signal);
-    if (attempt.signal.aborted) return;
-    session = handle.session;
-    cloudModel = handle.model;
-    login = null;
-    updateCloudPanel();
-    setWorking(false);
-    questionElement.focus();
-  } catch (error) {
-    if (attempt.signal.aborted) return;
-    login = null;
-    updateCloudPanel();
-    cloudNotice.textContent = error instanceof Error ? error.message : "Sign-in failed. Try again.";
-  }
-});
+/** Return the selected mode's status between questions. */
+function modelStatus() {
+  if (modelSelectElement.value === promptId) return promptStatus;
+  if (!selectedModel) return "Documentation";
+  return engine ? "Ready" : "Starts with your first question";
+}
 
 /**
  * Start WebLLM on the first question and report progress in the conversation.
@@ -490,7 +452,6 @@ async function changeModel() {
   if (!config || generation) return;
   const nextModel = models.find(({ id }) => id === modelSelectElement.value);
   if (modelSelectElement.selectedOptions[0]?.disabled) return;
-  disconnect();
   setWorking(true);
   const previousEngine = engine;
   engine = null;
@@ -503,15 +464,10 @@ async function changeModel() {
     console.warn("smgen-assistant: previous model did not release cleanly", error);
   } finally {
     selectedModel = nextModel ?? null;
-    const choice = personalProvider(config.cloud);
-    provider = choice && modelSelectElement.value === "smgen:" + choice.id ? choice : undefined;
-    if (nextModel) {
-      try { localStorage.setItem(modelKey, nextModel.id); } catch {}
-    }
-    updateCloudPanel();
-    modelNoteElement.textContent = nextModel ? modelNote(nextModel) : documentationNote;
-    statusElement.textContent = nextModel ? "Starts with your first question" : provider ? provider.name + " · Cloud" : "Documentation";
-    liveStatusElement.textContent = (nextModel?.label ?? provider?.name ?? "Documentation") + " selected.";
+    try { localStorage.setItem(modelKey, modelSelectElement.value); } catch {}
+    statusElement.textContent = modelStatus();
+    modelNoteElement.textContent = nextModel ? modelNote(nextModel) : modelSelectElement.value === promptId ? promptStatus : documentationNote;
+    liveStatusElement.textContent = (nextModel?.label ?? modelStatus()) + " selected.";
     setWorking(false);
     questionElement.focus();
   }
@@ -534,8 +490,8 @@ async function requestGpuAdapter() {
  * @param {string} question
  */
 function previousUserQuestion(question) {
-  if (!questionUsesPreviousContext(question)) return "";
-  return [...transcript].reverse().find((message) => message.role === "user")?.content ?? "";
+  if (!questionUsesPreviousContext(question) && !isRestatement(question)) return "";
+  return [...transcript].reverse().find((message) => message.role === "user" && !socialReply(message.content, "hello") && !isRestatement(message.content))?.content ?? "";
 }
 
 /**
@@ -555,10 +511,11 @@ function sourceLinks(chunks) {
  */
 function documentationAnswer(sources, question) {
   const extracted = formatExtractiveAnswerSet(sources, question);
+  const passages = extracted.answer.replace(/^- /gmu, "> ").replace(/\n>/gu, "\n\n>");
   const best = extracted.sources[0];
   return {
     role: "assistant",
-    content: extracted.answer || (best
+    content: passages || (best
       ? `See **${best.heading || best.title}** for the closest matching documentation. [Source 1]`
       : "Try a more specific term from the documentation."),
     sources: sourceLinks(extracted.sources),
@@ -580,7 +537,7 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
     ? { name: error.name, message: error.message }
     : { name: "Error", message: String(error) };
   reportEvaluation({
-    modelId: selectedModel?.id ?? provider?.id ?? "",
+    modelId: selectedModel?.id ?? (modelSelectElement.value === promptId ? promptId : ""),
     question,
     retrievedSources: sourceLinks(retrieved),
     fittedSources: sourceLinks(fitted),
@@ -608,7 +565,7 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
  * @param {string} [suppliedQuestion]
  */
 async function askQuestion(suppliedQuestion) {
-  if (!config || !corpus || generation || (provider && !session)) return;
+  if (!config || !corpus || generation) return;
   const question = (suppliedQuestion ?? questionElement.value).trim();
   const startedAt = performance.now();
   if (!question) return;
@@ -618,17 +575,19 @@ async function askQuestion(suppliedQuestion) {
     return;
   }
   questionElement.setCustomValidity("");
-  // A cloud question never inherits an earlier question, even when switching mid-conversation.
-  const previousQuestion = provider ? "" : previousUserQuestion(question);
-  const retrieved = retrieveChunks(corpus.chunks, question, {
-    ...config.retrieval, currentUrl: pageContext.url, previousQuery: previousQuestion
+  const native = modelSelectElement.value === promptId;
+  const previousQuestion = previousUserQuestion(question);
+  const reply = socialReply(question, config.greeting);
+  const restate = isRestatement(question);
+  const retrieved = reply || (restate && !previousQuestion) ? [] : retrieveChunks(corpus.chunks, restate ? previousQuestion : question, {
+    ...config.retrieval, currentUrl: pageContext.url, previousQuery: restate ? "" : previousQuestion
   });
   questionElement.value = "";
   characterCountElement.textContent = `0 / ${MAX_QUESTION_CHARACTERS}`;
   appendMessage({ role: "user", content: question });
 
-  if (/^(?:hi|hello|hey)[!. ]*$/iu.test(question)) {
-    const answer = /** @type {TranscriptMessage} */ ({ role: "assistant", content: config.greeting });
+  if (reply) {
+    const answer = /** @type {TranscriptMessage} */ ({ role: "assistant", content: reply });
     appendMessage(answer);
     transcript.push({ role: "user", content: question }, answer);
     transcript = transcript.slice(-20);
@@ -639,7 +598,7 @@ async function askQuestion(suppliedQuestion) {
   if (!retrieved.length) {
     const answer = /** @type {TranscriptMessage} */ ({
       role: "assistant",
-      content: "I could not find that in this site's documentation. Try a more specific term or identifier."
+      content: restate && !previousQuestion ? "What would you like me to explain?" : "I couldn’t find that in the documentation. Try a more specific term or identifier."
     });
     appendMessage(answer);
     transcript.push({ role: "user", content: question }, answer);
@@ -648,21 +607,25 @@ async function askQuestion(suppliedQuestion) {
     return;
   }
 
-  const activity = activityMessage(engine || provider ? "Preparing sources…" : "Starting the assistant…");
+  const topic = restate ? previousQuestion : question;
+  const order = documentedOrder(retrieved, topic);
+  const activity = activityMessage(engine || native ? "Preparing sources…" : "Starting the assistant…");
   const reusedEngine = Boolean(engine);
   generation = new AbortController();
   setWorking(true);
   reportActivity(true);
+  let browserSession;
+  const signal = generation.signal;
   try {
-    if (!selectedModel && !provider) {
+    if ((!selectedModel && !native) || order) {
       generation.signal.throwIfAborted();
-      const answer = documentationAnswer(retrieved, question);
+      const answer = documentationAnswer(retrieved, topic);
       activity.article.className = "message assistant";
       renderAssistantMessage(activity.article, answer);
       transcript.push({ role: "user", content: question }, answer);
       transcript = transcript.slice(-20);
       storeTranscript();
-      reportEvaluation({ modelId: "", question, retrieval: { mode: "lexical" },
+      reportEvaluation({ modelId: selectedModel?.id ?? (native ? promptId : ""), question, retrieval: { mode: "lexical" },
         retrievedSources: sourceLinks(retrieved), fittedSources: [],
         displayedSources: answer.sources ?? [], displayedAnswer: answer.content,
         rawAnswer: "", outcome: "extractive", fallback: true, validation: { ok: true, extractive: true },
@@ -670,7 +633,17 @@ async function askQuestion(suppliedQuestion) {
       return;
     }
     const engineStartedAt = performance.now();
-    const activeEngine = provider ? null : await ensureEngine(activity);
+    if (native) {
+      activity.label.textContent = "Starting the browser model…";
+      browserSession = await createPromptSession(signal, (loaded) => {
+        if (signal.aborted) return;
+        activity.progress.max = 1;
+        activity.progress.value = loaded;
+        activity.label.textContent = "Downloading browser model… " + Math.round(loaded * 100) + "%";
+      });
+      setPromptStatus("available");
+    }
+    const activeEngine = browserSession ? null : await ensureEngine(activity);
     const engineReadyAt = performance.now();
     generation.signal.throwIfAborted();
     statusElement.textContent = "Preparing answer";
@@ -679,7 +652,9 @@ async function askQuestion(suppliedQuestion) {
     const module = activeEngine ? await import("./engine-client.mjs") : null;
     const fitted = module && activeEngine ? await fitPrompt(
       question, retrieved, previousQuestion, (messages) => module.countPromptTokens(activeEngine, messages)
-    ) : await fitPersonalPrompt(question, retrieved);
+    ) : browserSession && await fitBrowserPrompt(browserSession, question, retrieved, previousQuestion, signal);
+    signal.throwIfAborted();
+    if (native && !fitted?.sources.length) throw new Error("No passage fits the browser context.");
     if (!fitted) {
       activity.article.className = "message assistant error";
       activity.article.textContent = "That question is too long for this model. Shorten it and try again.";
@@ -710,10 +685,8 @@ async function askQuestion(suppliedQuestion) {
       finishReason = await module.streamAnswer(activeEngine, fitted.messages, (text) => {
         assistantMessage.content += text;
       }, generation.signal, (value) => { usage = value; });
-    } else if (provider) {
-      const result = await callService(provider.endpoint + "/answer", session, { messages: fitted.messages }, generation.signal);
-      if (!result.answer) throw new Error("No complete answer was returned.");
-      assistantMessage.content = result.answer;
+    } else if (browserSession) {
+      assistantMessage.content = await browserSession.prompt(promptText(fitted.messages), { signal });
       finishReason = "stop";
     } else {
       throw new Error("Select an available model.");
@@ -721,14 +694,11 @@ async function askQuestion(suppliedQuestion) {
     const generationFinishedAt = performance.now();
     if (generation.signal.aborted) throw new DOMException("The answer was stopped.", "AbortError");
     const rawAnswer = assistantMessage.content;
-    const grounding = formatGeneratedAnswer(rawAnswer, fitted.sources, finishReason, question, provider ? "prose" : "bullets");
+    const grounding = formatGeneratedAnswer(rawAnswer, fitted.sources, finishReason, topic, "prose");
     if (!grounding.ok) {
       console.warn("smgen-assistant: rejected ungrounded answer", grounding);
-      Object.assign(assistantMessage, documentationAnswer(fitted.sources, question));
-      if (provider) {
-        const quotes = assistantMessage.content.replace(/^- /gmu, "> ").replace(/\n>/gu, "\n\n>");
-        assistantMessage.content = "I couldn’t verify the reply against the docs. Here are the closest passages.\n\n" + quotes;
-      }
+      Object.assign(assistantMessage, documentationAnswer(fitted.sources, topic));
+      assistantMessage.content = "I couldn’t verify the answer. Here are the closest passages.\n\n" + assistantMessage.content;
     } else {
       assistantMessage.content = grounding.answer;
       assistantMessage.sources = sourceLinks(grounding.sources);
@@ -740,7 +710,7 @@ async function askQuestion(suppliedQuestion) {
     transcript = transcript.slice(-20);
     storeTranscript();
     reportEvaluation({
-      modelId: selectedModel?.id ?? provider?.id ?? "",
+      modelId: selectedModel?.id ?? (modelSelectElement.value === promptId ? promptId : ""),
       question,
       retrievedSources: sourceLinks(retrieved),
       fittedSources: sourceLinks(fitted.sources),
@@ -761,15 +731,17 @@ async function askQuestion(suppliedQuestion) {
     });
   } catch (error) {
     reportEvaluationFailure(question, startedAt, retrieved, [], error);
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
       activity.article.className = "message assistant";
       activity.article.textContent = "Answer stopped.";
-    } else if (provider) {
-      if (error instanceof DOMException && error.name === "NotAllowedError") {
-        disconnect();
-        updateCloudPanel();
-      }
-      showRetry(activity.article, question, error instanceof Error ? error.message : "Cloud request failed.");
+    } else if (native) {
+      const answer = documentationAnswer(retrieved, topic);
+      answer.content = "The browser model couldn’t answer. Here’s what the documentation says.\n\n" + answer.content;
+      activity.article.className = "message assistant";
+      renderAssistantMessage(activity.article, answer);
+      transcript.push({ role: "user", content: question }, answer);
+      transcript = transcript.slice(-20);
+      storeTranscript();
     } else if (!selectedModel) {
       showRetry(activity.article, question, "Local search could not finish. Check the connection and try again.");
     } else {
@@ -789,11 +761,11 @@ async function askQuestion(suppliedQuestion) {
       }
     }
   } finally {
+    try { browserSession?.destroy(); } catch {}
     generation = null;
     setWorking(false);
     reportActivity(false);
-    if (provider) updateCloudPanel();
-    else statusElement.textContent = engine || !selectedModel ? "Ready" : "Starts with your first question";
+    statusElement.textContent = modelStatus();
     liveStatusElement.textContent = engine || !selectedModel ? "The assistant is ready." : "";
     questionElement.focus();
     scrollToBottom();
@@ -835,16 +807,6 @@ window.addEventListener("keydown", (event) => {
 });
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== window.parent || typeof event.data !== "object" || event.data === null) return;
-  if (event.data.type === "smgen-assistant:connect" && event.ports[0] && config && config.personalChatGPT !== false &&
-      event.data.frame === location.origin + location.pathname && !personalProvider(config.cloud)) {
-    connectLauncher(event.ports[0]);
-    config.cloud = { chatgpt: "http://127.0.0.1:8790" };
-    const cloud = document.createElement("optgroup");
-    cloud.label = "Cloud · Sign in";
-    cloud.append(new Option("ChatGPT", "smgen:chatgpt"));
-    modelSelectElement.append(cloud);
-    modelChoiceElement.hidden = false;
-  }
   if (typeof event.data.channelId === "string") hostChannelId = event.data.channelId;
   if (event.data.type === "smgen-assistant:context" && typeof event.data.url === "string" && typeof event.data.title === "string") {
     pageContext = { url: event.data.url, title: event.data.title };
@@ -874,7 +836,7 @@ async function start() {
     configureStorageKeys(loadedConfig);
     titleElement.textContent = loadedConfig.title;
     configureModelPicker(detectedAdapter);
-    if (!selectedModel) config = { ...loadedConfig, greeting: "Ask about this site. I’ll show matching documentation and source links without downloading a model." };
+    if (!selectedModel) config = { ...loadedConfig, greeting: "Ask about this site. I’ll use its documentation and link to the relevant sections." };
     if (evaluationMode) {
       /** @type {EvaluationWindow} */ (window).__smgenEvaluationDevice = {
         userAgent: navigator.userAgent,
@@ -899,4 +861,4 @@ async function start() {
   }
 }
 
-if (!finishSignIn()) void start();
+void start();

@@ -119,6 +119,43 @@ function splitSection(lines, maxCharacters) {
 }
 
 /**
+ * Preserve copy from HTML layouts without indexing attributes, inline assets
+ * or comments. Fences and intent directives are handled by the Markdown pass.
+ * @param {string} line
+ * @param {{hidden:string}} state
+ */
+function visibleLine(line, state) {
+  let visible = "";
+  const tokens = /`+[^`]*`+|<!--|<\/?[a-z][\w-]*(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\/?>/giu;
+  let offset = 0;
+  while (offset < line.length) {
+    if (state.hidden) {
+      const end = line.toLowerCase().indexOf(state.hidden, offset);
+      if (end < 0) break;
+      offset = end + state.hidden.length;
+      state.hidden = "";
+      continue;
+    }
+    tokens.lastIndex = offset;
+    const token = tokens.exec(line);
+    if (!token) {
+      visible += line.slice(offset);
+      break;
+    }
+    visible += line.slice(offset, token.index);
+    offset = tokens.lastIndex;
+    const tag = token[0];
+    const name = /^<([\w-]+)/u.exec(tag)?.[1]?.toLowerCase();
+    if (tag.startsWith("`")) visible += tag;
+    else if (tag === "<!--") state.hidden = "-->";
+    else if (name && ["script", "style", "svg", "template"].includes(name) && !tag.endsWith("/>")) state.hidden = "</" + name + ">";
+    else if (/^<\/?code>/iu.test(tag)) visible += "`";
+    else visible += " ";
+  }
+  return visible.trim().replace(/[ \t]+([.,!?])/gu, "$1").replace(/[ \t]+/gu, " ");
+}
+
+/**
  * Split Markdown at headings while retaining the heading path for retrieval.
  *
  * @param {string} markdown
@@ -172,7 +209,12 @@ export function chunkMarkdown(markdown, pageTitle, maxCharacters = 4000, rendere
     });
   };
 
-  for (const line of lines) {
+  const layout = { hidden: "" };
+  for (let line of lines) {
+    if (layout.hidden) {
+      line = visibleLine(line, layout);
+      if (!line) continue;
+    }
     const marker = line.match(/^\s{0,3}(`{3,}|~{3,})/u)?.[1]?.[0];
     if (marker === "`" || marker === "~") {
       fence = fence === marker ? null : fence ?? marker;
@@ -211,6 +253,7 @@ export function chunkMarkdown(markdown, pageTitle, maxCharacters = 4000, rendere
       headingStack[level - 1] = text;
       continue;
     }
+    if (!fence && line.includes("<")) line = visibleLine(line, layout);
     appendLine(line);
   }
   flush();

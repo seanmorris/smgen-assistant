@@ -132,7 +132,7 @@ export function formatExtractiveAnswer(source, question = "") {
         : [];
       if (code && /^(?:yaml|yml)$/u.test(code.language) && question.trim()) {
         commands = code.lines
-          .filter((line) => line !== "---" && line.length <= 100)
+          .filter((line) => line !== "---" && !line.endsWith(":") && line.length <= 100)
           .map((line, order) => ({ line, order, score: extractiveScore(line, question) }))
           .filter(({ score }) => score > 0)
           .sort((a, b) => b.score - a.score || a.order - b.order)
@@ -171,6 +171,22 @@ export function formatExtractiveAnswer(source, question = "") {
 }
 
 /**
+ * A documented priority list already answers a precedence question. Keep
+ * the direction and every item together, including the highest priority.
+ * @param {CorpusChunk[]} sources
+ * @param {string} question
+ */
+export function documentedOrder(sources, question) {
+  if (!/\b(?:wins?|precedence|overrides?|priority|takes? priority|order)\b/iu.test(question)) return null;
+  for (const source of sources) {
+    const list = source.content.match(/(?:^|\n\n)([^\n]+(?:\n[^\n]+)*?\b(?:lowest to highest|highest to lowest)\b[^\n]*:)\s*\n((?:[ \t]*\d+\.\s+[^\n]+(?:\n|$)){2,})/iu);
+    if (!list?.[1] || !list[2] || list[2].includes("…")) continue;
+    return { answer: list[1].replace(/\s+/gu, " ") + " [Source 1]\n\n" + list[2].trim(), sources: [source] };
+  }
+  return null;
+}
+
+/**
  * Build a balanced extractive fallback across the supplied passages.
  *
  * @param {CorpusChunk[]} sources
@@ -178,6 +194,8 @@ export function formatExtractiveAnswer(source, question = "") {
  * @returns {{answer: string, sources: CorpusChunk[]}}
  */
 export function formatExtractiveAnswerSet(sources, question = "") {
+  const order = documentedOrder(sources, question);
+  if (order) return order;
   const candidates = sources.slice(0, 4);
   if (question.trim()) {
     const groups = candidates.map((source, sourceIndex) => ({
@@ -421,6 +439,13 @@ function generatedSourceScore(text, source) {
   const literals = technicalLiterals(text);
   const documentation = comparable(source.content);
   if (literals.some((literal) => !literalHasSourceSupport(literal, documentation))) return -1;
+  // A warning about a missing key must be about that key in the source.
+  // Sharing words with some other warning in the same passage isn't enough.
+  for (const match of text.matchAll(/\b(?:without|missing|lacks?)\s+(?:an?\s+|the\s+)?`([^`]+)`/giu)) {
+    const key = match[1];
+    if (key && !documentation.split(/[.!?]\s+/u).some(sentence =>
+      sentence.includes(key) && /\b(?:without|absent|missing|lacks?|omitted|unset|no|not)\b/iu.test(sentence))) return -1;
+  }
   const sourceWords = new Set(documentation.toLocaleLowerCase("en-US").match(/[\p{L}\p{N}]+/gu) ?? []);
   const supported = words.filter((word) => groundedVariants(word).some((variant) => sourceWords.has(variant))).length;
   const ratio = words.length ? supported / words.length : 1;
@@ -522,7 +547,7 @@ export function formatGroundedMarkdown(answer, sources, finishReason) {
  * A command containing punctuation stays intact even at a sentence boundary.
  * @param {string} answer
  */
-function personalSentences(answer) {
+function answerSentences(answer) {
   const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "sentence" }) : null;
   const blocks = proseBlocks(answer.replace(/\n(?=[ \t]*(?:[-*+]|\d+\.)\s+)/gu, "\n\n"));
   return blocks.flatMap((block, paragraph) => {
@@ -556,27 +581,32 @@ function citedProse(matched, used) {
 
 /**
  * Match generated prose to documentation and append verified citations.
- * Keep the small local models' compact output separate from ChatGPT prose.
  *
  * @param {string} answer
  * @param {CorpusChunk[]} sources
- * @param {string | null} _finishReason
+ * @param {string | null} finishReason
  * @param {string} [question]
  * @param {"bullets" | "prose"} [style]
  * @returns {{ok: true, answer: string, sources: CorpusChunk[], filtered: boolean} | {ok: false, reason: string, unsupported?: string[], missing?: string[]}}
  */
-export function formatGeneratedAnswer(answer, sources, _finishReason, question = "", style = "bullets") {
+export function formatGeneratedAnswer(answer, sources, finishReason, question = "", style = "bullets") {
+  if (finishReason === "length") return { ok: false, reason: "truncated" };
   const visible = visibleGeneratedText(answer);
   if (!visible) return { ok: false, reason: "empty" };
   if (!sources.length) return { ok: false, reason: "missing-sources" };
+  if (documentedOrder(sources, question)) return { ok: false, reason: "documented-order" };
   const prose = style === "prose";
-  const rawBlocks = prose ? personalSentences(visible)
+  const rawBlocks = prose ? answerSentences(visible)
     : proseBlocks(visible).slice(0, 6).map((text, paragraph) => ({ text, paragraph, marker: "- " }));
   /** @type {Array<{content: string, source: number, paragraph: number, marker: string}>} */
   const matched = [];
   for (const [blockIndex, { text: raw, paragraph, marker }] of rawBlocks.entries()) {
-    const normalized = stripAnswerFormLabel(raw
-      .replace(/^\s*(?:[-*+]|\d+\.)\s*/u, "")
+    // A bare affirmation cannot be verified independently of the claim.
+    if (prose && /^(?:yes|no)[.!]?$/iu.test(raw.trim())) continue;
+    const sentence = prose ? raw.replace(/^(?:yes|no),\s+/iu, "").replace(/^\*\*([^*]+):\*\*\s*/u, "") : raw;
+    if (!sentence && prose) continue;
+    const normalized = stripAnswerFormLabel(sentence
+      .replace(/^\s*(?:[-*+]|\d+\.)\s+/u, "")
       .replace(/\s*\[Source \d+\]\s*/gu, "")
       .trim());
     if (!normalized
@@ -591,7 +621,8 @@ export function formatGeneratedAnswer(answer, sources, _finishReason, question =
       if (blockIndex === 0) return { ok: false, reason: "unsupported-content" };
       continue;
     }
-    const content = /[.!?]$/u.test(normalized) ? normalized : `${normalized}.`;
+    const phrased = sentence !== raw && /^[a-z]/u.test(normalized) ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : normalized;
+    const content = /[.!?]$/u.test(phrased) ? phrased : `${phrased}.`;
     const ranked = sources
       .map((source, index) => ({ index, score: generatedSourceScore(content, source) }))
       .filter((candidate) => candidate.score >= 0)

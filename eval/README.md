@@ -80,3 +80,8 @@ Any invented command, setting, file, or deployment step is a grounding failure,
 even when the rest of the answer sounds plausible. An extractive fallback may
 still score well when it answers the question. Record it separately so fallback
 frequency can be compared between builds.
+
+Use `--models smgen:prompt` to test the browser’s on-device Prompt API with
+the same questions and source checks. The browser must offer that option in
+the test profile. The first question can trigger a model download. The runner
+leaves browser-managed model files in place after closing the tab.

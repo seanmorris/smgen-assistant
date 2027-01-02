@@ -160,6 +160,9 @@ async function clearBrowserHttpCache(context) {
  * @param {string} output
  */
 async function evaluateModel(page, modelId, cases, result, output) {
+  if (modelId === "smgen:prompt") {
+    await page.locator('option[value="smgen:prompt"]').waitFor({ state: "attached", timeout: 10000 });
+  }
   const available = await page.locator("#model-select option").evaluateAll((items) => items.map((item) => item.value));
   if (!available.includes(modelId)) throw new Error(`${modelId} is absent from the generated evaluation config`);
   await page.locator("#model-select").selectOption(modelId);
@@ -226,6 +229,7 @@ async function main() {
           process.stdout.write(`${modelId} releasing model and worker\n`);
           await page.close();
           await new Promise((resolve) => setTimeout(resolve, 1_000));
+          if (modelId === "smgen:prompt") continue;
           process.stdout.write(`${modelId} deleting cached files\n`);
           const cleanup = await deleteModelFromDisk(context, settings.url, modelId);
           if (settings.clearHttpCache) await clearBrowserHttpCache(context);

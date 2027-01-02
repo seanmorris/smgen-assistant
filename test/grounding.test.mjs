@@ -525,7 +525,7 @@ test("generated prose falls back when it omits the question's documented facts",
   assert.equal(formatGeneratedAnswer("SMGen chooses `date`, then `created`, as the publication time. A selected page without either field fails the build.", [dates], "stop", question).ok, true);
 });
 
-test("ChatGPT keeps related sentences together and cites each change in source", () => {
+test("Generated prose keeps related sentences together and cites each change in source", () => {
   const first = sources[0];
   assert(first);
   const other = { ...first, id: "2", sourceId: "other", content: "SMGen produces static HTML pages. The browser loads the documentation." };
@@ -537,7 +537,7 @@ test("ChatGPT keeps related sentences together and cites each change in source",
   });
 });
 
-test("ChatGPT retains numbered steps with a prose introduction and rejects unsupported commands", () => {
+test("Generated prose retains numbered steps with a prose introduction and rejects unsupported commands", () => {
   const first = sources[0];
   assert(first);
   assert.deepEqual(formatGeneratedAnswer("Run `smgen init`.\n1. Replace `pages/index.md`.\n2. Run `smgen build`.\n3. Run `smgen nonexistent`.", sources, "stop", "", "prose"), {
@@ -548,7 +548,7 @@ test("ChatGPT retains numbered steps with a prose introduction and rejects unsup
   assert.equal(formatGeneratedAnswer("Run `smgen nonexistent`.", sources, "stop", "", "prose").ok, false);
 });
 
-test("ChatGPT checks more than four sentences without adding list markers", () => {
+test("Generated prose checks more than four sentences without adding list markers", () => {
   const first = sources[0];
   assert(first);
   const answer = "Run `smgen init`. Replace `pages/index.md`. Run `smgen build`. Run `smgen serve`. Open the browser.";
@@ -556,4 +556,32 @@ test("ChatGPT checks more than four sentences without adding list markers", () =
   assert.deepEqual(formatGeneratedAnswer(answer, [source], "stop", "", "prose"), {
     ok: true, answer: answer + " [Source 1]", sources: [source], filtered: false
   });
+});
+
+test("a correct ordering followed by a reversed conclusion yields the documented ranking", () => {
+  const source = { ...sources[0], id:"rank", sourceId:"main", title:"Configuration", heading:"Order", url:"/order",
+    content: "Settings apply from lowest to highest:\n\n1. defaults\n2. `.smgen.yaml`\n3. exported shell values\n\nMore setup." };
+  const question = "Which wins, the shell or `.smgen.yaml`?";
+  for (const raw of ["The `.smgen.yaml` file will override the shell value.",
+    "Settings apply from lowest to highest: defaults, `.smgen.yaml`, exported shell values. The file wins."]) {
+    assert.equal(formatGeneratedAnswer(raw, [source], "stop", question, "prose").ok, false);
+  }
+  const result = formatExtractiveAnswerSet([source], question);
+  assert.deepEqual(result.sources, [source]);
+  assert.equal(result.answer, "Settings apply from lowest to highest: [Source 1]\n\n1. defaults\n2. `.smgen.yaml`\n3. exported shell values");
+});
+
+test("discard an unverified opener, never change the condition on a warning", () => {
+  const first = sources[0];
+  assert(first);
+  const source = { ...first, content: "Set `feeds` to select feeds. Without `date` a selected page fails the build." };
+  const bad = "Without `feeds` a selected page fails the build.";
+  const good = "Without `date` a selected page fails the build.";
+  for (const answer of [bad, "Yes.", "No. " + bad]) {
+    assert.equal(formatGeneratedAnswer(answer, [source], "stop", "", "prose").ok, false);
+  }
+  const result = formatGeneratedAnswer("Yes. " + good, [source], "stop", "", "prose");
+  assert(result.ok);
+  assert.equal(result.answer, good + " [Source 1]");
+  assert.equal(formatGeneratedAnswer(good, [source], "length", "", "prose").ok, false);
 });
