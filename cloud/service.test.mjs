@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { once } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
 import { generateKeyPair, SignJWT } from "jose";
-import { gateway } from "./server.mjs";
+import { gateway, configure } from "./server.mjs";
+import { checked, identity } from "./oidc.mjs";
 import { makeProvider, secret } from "./providers.mjs";
 
 const origin = new URL("https://service.example.org");
@@ -69,21 +70,19 @@ test("sign-in binds state, browser and provider, consumes tickets once and limit
 });
 
 for (const name of ["chatgpt", "claude", "gemini", "plan"]) {
-  test(name + " verifies the ID token and sends only a server-selected model and grounded prompt", async t => {
+  test(name + " verifies issuer, audience, expiry, nonce and PKCE", async t => {
     const plan = name === "plan";
     const id = plan ? "chatgpt" : name;
-    const prefix = id.toUpperCase();
     const alg = id === "claude" ? "ES256" : "RS256";
     const { privateKey, publicKey } = await generateKeyPair(alg);
     const env = plan ? { CHATGPT_PLAN_DIR: await mkdtemp(join(tmpdir(), "sa-plan-")) } : {
-      [prefix + "_CLIENT_ID"]: "client", [prefix + "_CLIENT_SECRET"]: "secret",
-      [prefix + "_API_KEY"]: "api-key", [prefix + "_MODEL"]: "fixed"
+      client: "client", clientSecret: "secret"
     };
     if (plan) t.after(() => rm(env.CHATGPT_PLAN_DIR, { force: true, recursive: true }));
     const tx = { state: secret(), nonce: secret(), verifier: secret() };
     let issuer, expectedNonce = "wrong", scope = "openid", calls = 0, expiry = "2m";
     const fetcher = async (url, init) => {
-      assert.equal(init.redirect, "error");
+      assert.equal(init.redirect, "manual");
       if (url.includes(".well-known")) {
         issuer = url.split("/.well-known")[0];
         return Response.json({ issuer, authorization_endpoint: "https://login.example/auth",
@@ -106,26 +105,20 @@ for (const name of ["chatgpt", "claude", "gemini", "plan"]) {
       const body = JSON.parse(init.body);
       assert.match(init.body, /Documentation/);
       assert.match(init.body, /Question/);
-      if (id === "chatgpt") {
-        assert.equal(init.headers.Authorization, plan ? "Bearer user-token" : "Bearer api-key");
+      if (plan) {
+        assert.equal(init.headers.Authorization, "Bearer user-token");
         assert.equal(body.store, false);
         assert.equal(body.stream, true);
         assert.equal(body.model, "fixed");
         return new Response('data: {"type":"response.output_text.delta","delta":"Test answer"}\n\ndata: {"type":"response.completed"}\n\n');
       }
-      if (id === "claude") {
-        assert.equal(init.headers["x-api-key"], "api-key");
-        assert.equal(body.model, "fixed");
-        return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text: "Test answer" }] });
-      }
-      assert.equal(init.headers["x-goog-api-key"], "api-key");
-      assert.match(url, /fixed:generateContent$/);
-      return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ thought: true, text: "private" }, { text: "Test answer" }] } }] });
+      assert.fail("Unexpected request");
     };
-    const make = base => makeProvider(id, base, env, fetcher, () => publicKey);
+    const make = base => plan ? makeProvider(id, base, env, fetcher, () => publicKey)
+      : identity(id, base, env, fetcher, () => publicKey);
     if (plan) await assert.rejects(make("https://host.example.org"), /loopback/);
     const provider = await make("http://127.0.0.1:8900");
-    const login = new URL(provider.start(tx));
+    const login = new URL(await provider.start(tx));
     assert.equal(login.searchParams.get("state"), tx.state);
     assert.equal(login.searchParams.get("code_challenge"), createHash("sha256").update(tx.verifier).digest("base64url"));
     assert.equal(login.searchParams.get("client_id"), plan ? "dynamic_agent_client" : "client");
@@ -138,13 +131,29 @@ for (const name of ["chatgpt", "claude", "gemini", "plan"]) {
     if (plan) await assert.rejects(provider.finish(tx, params), /Plan usage/);
     scope = "openid resource.invoke chatgpt.tokens.use.direct";
     const account = await provider.finish(tx, params);
+    if (!plan) { assert.equal(account, undefined); assert.equal(calls, 0); return; }
     assert.equal(await provider.answer(account, messages, new AbortController().signal), "Test answer");
     assert.equal(calls, 1);
     if (plan) {
       const again = await make("http://127.0.0.1:8900");
-      const returning = new URL(again.start(tx));
+      const returning = new URL(await again.start(tx));
       assert.equal(returning.searchParams.get("client_id"), "client");
       assert.equal(returning.searchParams.get("ext_agent_host_id"), login.searchParams.get("ext_agent_host_id"));
     }
   });
 }
+
+test("a hosted listener cannot take model requests", async () => {
+  await assert.rejects(configure({ CLOUD_ORIGIN: "https://host.example.org", ASSISTANT_FRAME: frame.href,
+    CHATGPT_PLAN_DIR: "/unused" }), /loopback/);
+});
+
+test("provider requests reject redirects, including on Workers", async () => {
+  let calls = 0;
+  await assert.rejects(checked(async (url, options) => {
+    calls++;
+    assert.equal(options.redirect, "manual");
+    return Response.redirect("https://other.example.org");
+  }, "https://accounts.google.com/test"), /Provider request failed/);
+  assert.equal(calls, 1);
+});

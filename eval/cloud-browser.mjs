@@ -24,7 +24,7 @@ const site = createServer(async (req, res) => {
   if (path === "/config.json") {
     const config = { title: "Documentation", greeting: "Test", models: [
       { id: "large-q4f16_1", label: "Large", quality: 2 }, { id: "small", label: "Small", quality: 1 }
-    ], retrieval: { maxChunks: 1, maxCharacters: 3000 }, cloud: { chatgpt: origin.origin, claude: origin.origin, gemini: "handoff" } };
+    ], retrieval: { maxChunks: 1, maxCharacters: 3000 }, cloud: { chatgpt: origin.origin, claude: "handoff", gemini: "handoff" } };
     return res.end(JSON.stringify(config));
   }
   if (path === "/corpus.json") return res.end(JSON.stringify({ chunks: [{
@@ -103,7 +103,7 @@ try {
     assert(!draft.includes("Earlier private"));
     assert.equal(await f.locator("dialog a").getAttribute("href"), "https://gemini.google.com/app");
     await f.locator("dialog button").first().click();
-    await select.selectOption("smgen:claude");
+    await select.selectOption("smgen:chatgpt");
     const account = f.locator("#cloud-account");
     assert(await f.locator("#submit").isDisabled());
     denied = true;
@@ -122,7 +122,6 @@ try {
     assert.match(requests.at(-1)[0].content, /smgen init/);
     await account.click();
     assert(await f.locator("#submit").isDisabled());
-    await select.selectOption("smgen:chatgpt");
     await account.click();
     await account.filter({ hasText: "Sign out" }).waitFor();
     cancel = true;

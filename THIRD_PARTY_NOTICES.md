@@ -10,4 +10,4 @@ The launcher uses [Lotus flower animation.svg](https://commons.wikimedia.org/wik
 
 ## Optional sign-in service
 
-The Node service uses [jose](https://github.com/panva/jose) to verify OpenID Connect tokens. Its MIT license is included in the installed dependency. The static site does not load this library.
+The OAuth Worker and optional personal listener use [jose](https://github.com/panva/jose) to verify OpenID Connect tokens. Its MIT license is included in the installed dependency. The static site does not load this library.

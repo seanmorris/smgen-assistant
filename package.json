@@ -24,11 +24,17 @@
     "smgen-assistant": "bin/smgen-assistant.mjs"
   },
   "smgen": {
-    "plugin": "smgen.plugin.yaml"
+    "plugin": "smgen.plugin.yaml",
+    "cloudflare": {
+      "worker": "cloud/wrangler.toml.example"
+    }
   },
   "files": [
     "bin",
     "dist",
+    "cloud/oidc.mjs",
+    "cloud/worker.mjs",
+    "cloud/wrangler.toml.example",
     "cloud/server.mjs",
     "cloud/providers.mjs",
     "cloud/README.md",

@@ -1,18 +1,6 @@
 // @ts-check
 
 /** @typedef {typeof import("../shared/cloud.mjs").providers[number]} Choice */
-/** @typedef {Array<{role: "system" | "user" | "assistant", content: string}>} Messages */
-/**
- * @typedef {object} CloudSession
- * @property {string} model
- * @property {"plan" | "site" | "openrouter"} billing
- * @property {string} manage
- * @property {(provider: Choice, messages: Messages, signal: AbortSignal) => Promise<string>} answer
- * @property {() => void} close
- */
-
-const router = "https://openrouter.ai";
-const cancelled = "Sign-in was cancelled or timed out. Allow pop-ups and try again.";
 
 /**
  * Center a phone-sized sign-in window over the browser. Leave headroom for
@@ -42,157 +30,55 @@ export function popupFeatures(host) {
     "width=" + width + ",height=" + height + ",left=" + left + ",top=" + top;
 }
 
-/** Return a one-use code or ticket to the original frame, even when the provider isolates its tab. */
+/** Return the one-use sign-in result to the frame even when the provider isolates its window. */
 export function finishSignIn() {
-  if (window.parent !== window) return false;
-  const query = new URLSearchParams(location.search);
-  const hash = new URLSearchParams(location.hash.slice(1));
-  const channel = query.get("smgen-router") || hash.get("smgen-cloud");
-  if (!channel) return false;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const channel = params.get("smgen-cloud");
+  if (!channel || window.parent !== window) return false;
   history.replaceState(null, "", location.pathname);
-  document.body.textContent = "Return to the assistant to finish signing in. You can close this tab.";
+  document.body.textContent = "Sign-in finished. You can close this tab and return to the assistant.";
   const bus = new BroadcastChannel("smgen-assistant:" + channel);
-  bus.postMessage(query.has("smgen-router")
-    ? { code: query.has("error") ? null : query.get("code"), state: query.get("state") }
-    : { ticket: hash.get("ticket") });
+  bus.postMessage(params.get("ticket"));
   bus.close();
   window.close();
   return true;
 }
 
 /**
- * Wait for one callback. The verifier and issued credential never travel over this channel.
- * @param {BroadcastChannel} bus
- * @param {AbortSignal} signal
- * @returns {Promise<{ticket?: string, code?: string, state?: string}>}
- */
-async function receive(bus, signal) {
-  signal.throwIfAborted();
-  const timeout = window.setTimeout(() => bus.dispatchEvent(new MessageEvent("message")), 180000);
-  try {
-    return await new Promise((resolve, reject) => {
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      bus.onmessage = (event) => resolve(event.data || {});
-    });
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
-/**
- * Encode a proof key or its SHA-256 challenge as unpadded base64url.
- * @param {Uint8Array} bytes
- */
-function base64url(bytes) {
-  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-}
-
-/** Prepare a one-use proof while enabling the button so Safari can open sign-in on the click itself. */
-export async function prepareProof() {
-  if (!window.isSecureContext || !["https:", "http:"].includes(location.protocol))
-    throw new Error("Open the site over HTTPS or localhost to sign in.");
-  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return { verifier, challenge: base64url(new Uint8Array(digest)) };
-}
-
-/** @typedef {Awaited<ReturnType<typeof prepareProof>>} Proof */
-
-/**
- * Use the browser as a public OAuth client. The user's spending credential lives
- * only in this closure and can only be sent to the fixed OpenRouter API origin.
- * @param {Proof} proof
- * @param {AbortSignal} signal
- * @returns {Promise<CloudSession>}
- */
-async function connectRouter(proof, signal) {
-  const channel = crypto.randomUUID();
-  const state = crypto.randomUUID();
-  const callback = new URL(location.pathname, location.origin);
-  callback.searchParams.set("smgen-router", channel);
-  const bus = new BroadcastChannel("smgen-assistant:" + channel);
-  try {
-    signal.throwIfAborted();
-    const params = new URLSearchParams({
-      callback_url: callback.href, state, code_challenge_method: "S256",
-      code_challenge: proof.challenge, limit: "1", expiration: "1-hour"
-    });
-    window.open(router + "/auth?" + params, "_blank", popupFeatures(window));
-    const response = await receive(bus, signal);
-    if (!response.code || typeof response.code !== "string" || response.state !== state)
-      throw new Error(cancelled);
-    const result = await postJson(router + "/api/v1/auth/keys", "", {
-      code: response.code, code_verifier: proof.verifier, code_challenge_method: "S256"
-    }, signal);
-    if (typeof result.key !== "string" || !result.key) throw new Error("OpenRouter did not authorize this session.");
-    let key = result.key;
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-    const keyId = Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, "0")).join("");
-    return {
-      model: "", billing: "openrouter", manage: router + "/keys/" + keyId,
-      close() { key = ""; },
-      async answer(choice, messages, requestSignal) {
-        if (!key) throw new DOMException("Connect OpenRouter again.", "NotAllowedError");
-        const result = await postJson(router + "/api/v1/chat/completions", key, {
-          model: choice.model, messages, max_tokens: 1024, stream: false, provider: { data_collection: "deny" }
-        }, requestSignal);
-        const first = result.choices?.[0];
-        if (first?.finish_reason !== "stop" || typeof first.message?.content !== "string"
-            || !first.message.content.trim() || first.message.content.length > 16000)
-          throw new Error("No complete answer was returned. Try another model or select Documentation.");
-        return first.message.content;
-      }
-    };
-  } finally {
-    bus.close();
-  }
-}
-
-/**
- * The optional site service exchanges its own ticket for a restricted session handle.
+ * Start an interactive login. Provider credentials never enter the assistant frame.
  * @param {string} endpoint
  * @param {AbortSignal} signal
- * @param {Proof | null} proof
- * @returns {Promise<CloudSession>}
+ * @returns {Promise<{session: string, plan: boolean, model: string}>}
  */
-export async function signIn(endpoint, signal, proof) {
-  if (endpoint === "openrouter") {
-    if (!proof) throw new Error("Sign-in is unavailable. Try again.");
-    return connectRouter(proof, signal);
-  }
+export async function signIn(endpoint, signal) {
   const channel = crypto.randomUUID();
   const bus = new BroadcastChannel("smgen-assistant:" + channel);
+  const timeout = window.setTimeout(() => bus.dispatchEvent(new MessageEvent("message")), 180000);
   try {
-    window.open(endpoint + "/login?channel=" + channel, "_blank", popupFeatures(window));
-    const { ticket } = await receive(bus, signal);
-    if (typeof ticket !== "string" || !ticket) throw new Error(cancelled);
-    const result = await postJson(endpoint + "/session", ticket, {}, signal);
-    const handle = result.session;
-    if (!handle) throw new Error("Sign-in expired. Try again.");
-    return {
-      model: result.model || "", billing: result.billing === "plan" ? "plan" : "site",
-      manage: result.billing === "plan" ? "https://chatgpt.com/settings/usage" : "",
-      close() { void postJson(endpoint + "/logout", handle, {}).catch(() => {}); },
-      async answer(_choice, messages, requestSignal) {
-        const response = await postJson(endpoint + "/answer", handle, { messages }, requestSignal);
-        if (!response.answer) throw new Error("No complete answer was returned.");
-        return response.answer;
-      }
-    };
+    const ticket = await new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      bus.onmessage = (event) => resolve(event.data);
+      window.open(endpoint + "/login?channel=" + channel, "_blank", popupFeatures(window));
+    });
+    if (typeof ticket !== "string" || !ticket) throw new Error("Sign-in was cancelled or timed out. Allow pop-ups and try again.");
+    const result = await callService(endpoint + "/session", ticket, {}, signal);
+    if (!result.session) throw new Error("Sign-in expired. Try again.");
+    return { session: result.session, plan: result.billing === "plan", model: result.model || "" };
   } finally {
+    window.clearTimeout(timeout);
     bus.close();
   }
 }
 
 /**
- * Bound cloud requests and never follow redirects or include cookies.
+ * Send a limited assistant credential to the configured service, without cookies or redirects.
  * @param {string} url
  * @param {string} credential
  * @param {object} data
  * @param {AbortSignal} [signal]
- * @returns {Promise<{key?: string, choices?: Array<{finish_reason: string, message?: {content?: string}}>, session?: string, answer?: string, billing?: string, model?: string}>}
+ * @returns {Promise<{session?: string, answer?: string, billing?: string, model?: string}>}
  */
-async function postJson(url, credential, data, signal) {
+export async function callService(url, credential, data, signal) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 90000);
@@ -203,10 +89,9 @@ async function postJson(url, credential, data, signal) {
     const response = await fetch(url, {
       method: "POST", body: JSON.stringify(data), credentials: "omit", cache: "no-store",
       referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...(credential ? { Authorization: "Bearer " + credential } : {}) }
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + credential }
     });
     if (response.status === 401) throw new DOMException("Sign in again to continue.", "NotAllowedError");
-    if (response.status === 402) throw new Error("Insufficient credits. Check your account or select Documentation.");
     if (response.status === 429) throw new Error("Usage limit reached. Try again later or select Documentation.");
     if (!response.ok) throw new Error("The cloud service is unavailable. Try again or select Documentation.");
     return await response.json();
@@ -224,21 +109,28 @@ async function postJson(url, credential, data, signal) {
  * the provider's own chat. Keep the question and sources out of URLs and window names.
  * @param {Choice} provider
  * @param {string} prompt
+ * @param {(answer: string) => void} onReply
  */
-export function reviewPrompt(provider, prompt) {
+export function reviewPrompt(provider, prompt, onReply) {
   const dialog = document.createElement("dialog");
   dialog.className = "cloud-review";
   dialog.setAttribute("aria-label", "Review prompt");
   dialog.innerHTML = `<header><strong>Review your prompt</strong>
     <button type="button" class="icon-button" aria-label="Close review">×</button></header>
-    <p>Edit or remove excerpts, then copy the prompt. Sign in on the provider’s site and paste it there.</p>
+    <p>Edit the excerpts, copy the prompt and paste it into the chat. You can bring the reply back here.</p>
     <textarea aria-label="Prompt and documentation excerpts" spellcheck="false"></textarea>
     <footer><button type="button">Copy prompt</button>
-    <a target="_blank" rel="noopener noreferrer"></a></footer><span role="status"></span>`;
+    <a target="_blank" rel="noopener noreferrer"></a></footer>
+    <button type="button" class="text-button reply">Paste a reply</button><span role="status"></span>`;
   const area = /** @type {HTMLTextAreaElement} */ (dialog.querySelector("textarea"));
   area.value = prompt;
   const link = /** @type {HTMLAnchorElement} */ (dialog.querySelector("a"));
   link.href = provider.url;
+  link.onclick = (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.open(provider.url, "_blank", popupFeatures(window));
+  };
   link.textContent = "Open " + provider.name + " ↗";
   const status = /** @type {HTMLElement} */ (dialog.querySelector("[role=status]"));
   area.oninput = () => { status.textContent = ""; };
@@ -253,6 +145,38 @@ export function reviewPrompt(provider, prompt) {
       status.textContent = "Use your device’s Copy command for the selected text.";
     }
   });
+  const reply = /** @type {HTMLButtonElement} */ (dialog.querySelector(".reply"));
+  reply.onclick = () => {
+    const draft = area.value;
+    const title = /** @type {HTMLElement} */ (dialog.querySelector("strong"));
+    const note = /** @type {HTMLElement} */ (dialog.querySelector("p"));
+    const footer = /** @type {HTMLElement} */ (dialog.querySelector("footer"));
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "text-button";
+    back.textContent = "Back to prompt";
+    back.onclick = () => {
+      dialog.close();
+      reviewPrompt(provider, draft, onReply);
+    };
+    title.textContent = "Reply from " + provider.name;
+    note.textContent = "Paste the reply below to add it to this tab’s conversation. Check it against the related documentation.";
+    area.value = "";
+    area.maxLength = 16000;
+    area.setAttribute("aria-label", "Reply from " + provider.name);
+    status.textContent = "";
+    footer.hidden = true;
+    reply.before(back);
+    reply.textContent = "Add to conversation";
+    reply.disabled = true;
+    area.oninput = () => { reply.disabled = !area.value.trim(); };
+    reply.onclick = () => {
+      if (!area.value.trim()) return;
+      dialog.close();
+      onReply(area.value.trim());
+    };
+    area.focus();
+  };
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();

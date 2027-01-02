@@ -1,0 +1,10 @@
+name = "smgen-assistant-login"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+
+[vars]
+OAUTH_ORIGIN = "https://login.example.org"
+# Set the public client ID for each sign-in option you register.
+# CHATGPT_CLIENT_ID = ""
+# CLAUDE_CLIENT_ID = ""
+# GEMINI_CLIENT_ID = ""

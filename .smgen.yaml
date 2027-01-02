@@ -33,7 +33,7 @@ LLMS:
   summary: Build a private in-browser assistant for static SMGen documentation.
   details: |
     Retrieval and local generation run in the visitor’s browser. Readers
-    can use GPT, Claude or Gemini via OpenRouter on a static site.
+    can choose ChatGPT, Claude or Gemini from the model list.
   sections:
     start:
       title: Start Here

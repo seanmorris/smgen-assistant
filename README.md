@@ -8,9 +8,9 @@ The launcher loads the configuration. Opening the assistant loads its frame and 
 
 ## Cloud choices
 
-The picker lists local models first, then Documentation, followed by GPT, Claude and Gemini. Cloud use requires an explicit choice. With the defaults, a visitor signs in to [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth) in a portrait popup and gets answers inside the assistant. Requests use the reader’s OpenRouter credits. The static site needs no API key or Node service.
+Local models appear first in the picker. Documentation works without a model. ChatGPT, Claude and Gemini follow at the bottom. No cloud option is selected automatically.
 
-Readers can also review and copy a prompt into their existing chat account. Set `cloud: false` to remove the cloud group. See [cloud setup](cloud/README.md) for browser requirements, per-provider options and optional site-funded integrations.
+Readers can review a prompt, open a provider in a portrait popup and paste the reply back into the Assistant. An optional [Cloudflare Worker](cloud/README.md) handles OAuth only. Its deployment is independent of the site. A separate personal listener supports in-panel answers for eligible ChatGPT plans. Use `cloud: false` to hide all cloud options.
 
 ## Requirements
 
@@ -237,7 +237,7 @@ WebLLM runs in a dedicated worker so generation cannot block the page. A new ass
 
 ## Privacy and output safety
 
-In local modes, questions, passages and answers stay in the browser. WebLLM downloads model artifacts from the locations in its model configuration. Cloud mode sends the current question and matching passages to the configured service and provider only after sign-in and Ask. The copy-and-paste option leaves sending up to the reader.
+In local modes, questions, passages and answers stay in the browser. WebLLM downloads model artifacts from the locations in its model configuration. Readers choose what to paste into external chats. Only the optional personal ChatGPT listener sends a question and relevant passages to OpenAI after sign-in and Ask.
 
 Assistant output supports headings, paragraphs, lists, block quotes, emphasis, code, and links. The renderer creates DOM nodes directly. It treats raw HTML as text and rejects executable URL schemes. Clicking a source is the only action that changes the host page. The assistant has no tools for network browsing, code execution, or page mutation.
 

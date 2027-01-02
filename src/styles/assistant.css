@@ -101,10 +101,7 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 
 #cloud-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--border); font-size: .8rem; color: var(--muted); max-height: 30dvh; overflow: auto; }
 #cloud-notice { flex: 1 1 12rem; overflow-wrap: anywhere; }
-.cloud-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
-.cloud-actions:has(#cloud-review:not([hidden])) { width: 100%; }
-.composer .cloud-actions button { min-height: 2.5rem; font-size: .8rem; padding: .4rem .6rem; }
-#cloud-review { flex: 1; }
+#cloud-account { min-height: 2.5rem; }
 #cloud-account.secondary { padding-inline: .55rem; }
 .composer .actions #submit { width: auto; }
 @media (max-width: 23rem) {
@@ -135,7 +132,7 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 .cloud-review { width: min(36rem, 96vw); max-width: 96vw; height: min(38rem, 94dvh); max-height: 94dvh; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: .65rem; padding: .9rem; }
 .cloud-review[open] { display: flex; flex-direction: column; gap: .65rem; }
 .cloud-review::backdrop { background: #07111b99; }
-.cloud-review header, .cloud-review footer { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.cloud-review header, .cloud-review footer:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
 .cloud-review p, .cloud-review [role=status] { color: var(--muted); font-size: .85rem; margin: 0; }
 .cloud-review textarea { flex: 1; min-height: 4rem; font: 1rem/1.45 ui-monospace, monospace; background: var(--raised); color: inherit; border: 1px solid var(--border); padding: .65rem; resize: none; }
 .cloud-review footer button { border: 0; background: var(--accent); color: var(--accent-text); padding: .7rem; border-radius: .35rem; }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { makeProvider, secret } from "./providers.mjs";
 
 const minute = 60000;
-const allowed = ["chatgpt", "claude", "gemini"];
+
 
 function secureUrl(value) {
   const url = new URL(value);
@@ -19,12 +19,9 @@ export async function configure(env) {
   const frame = secureUrl(env.ASSISTANT_FRAME);
   if (origin.pathname !== "/" || !frame.pathname.endsWith("/frame.html"))
     throw new Error("Set CLOUD_ORIGIN and the exact ASSISTANT_FRAME URL");
-  const providers = new Map();
-  for (const id of allowed) {
-    if (env[id.toUpperCase() + "_CLIENT_ID"] || (id === "chatgpt" && env.CHATGPT_PLAN_DIR))
-      providers.set(id, await makeProvider(id, origin.origin, env));
-  }
-  if (!providers.size) throw new Error("Configure a provider before starting the service");
+  if (origin.protocol !== "http:" || !origin.port || !env.CHATGPT_PLAN_DIR)
+    throw new Error("Set a loopback port and CHATGPT_PLAN_DIR for personal use");
+  const providers = new Map([["chatgpt", await makeProvider("chatgpt", origin.origin, env)]]);
   return { origin, frame, providers };
 }
 
@@ -86,7 +83,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
         if (!/^[a-f0-9-]{36}$/.test(channel || "")) return send(400);
         if (pending.size >= 256 || tickets.size + sessions.size >= 512) return send(429);
         const tx = { id, channel, state: secret(), binding: secret(), nonce: secret(), verifier: secret(), until: Date.now() + 3 * minute };
-        const target = provider.start(tx);
+        const target = await provider.start(tx);
         pending.set(tx.state, tx);
         res.setHeader("Set-Cookie", cookie + "=" + tx.binding + "; Max-Age=180" + flags);
         return redirect(target);
@@ -123,7 +120,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
         tickets.delete(key);
         const session = secret();
         sessions.set(session, { ...ticket, until: Math.min(ticket.account.expires ?? Infinity, Date.now() + 30 * minute) });
-        return send(200, { session, billing: ticket.account.plan ? "plan" : "site", model: ticket.account.model });
+        return send(200, { session, billing: "plan", model: ticket.account.model });
       }
       const record = sessions.get(key);
       if (!record || record.id !== id) return send(401);
@@ -154,7 +151,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const settings = await configure(process.env);
-  const port = settings.origin.protocol === "http:" ? Number(settings.origin.port) : Number(process.env.PORT || 8790);
+  const port = Number(settings.origin.port);
   if (!port) throw new Error("Specify the port of your loopback service");
   gateway(settings).listen(port, "127.0.0.1", () => console.log("SMGen cloud service listening on 127.0.0.1:" + port));
 }

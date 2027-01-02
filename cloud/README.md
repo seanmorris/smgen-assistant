@@ -1,121 +1,82 @@
 # Cloud sign-in for SMGen Assistant
 
-Local models appear first, followed by Documentation and the three cloud
-models. A static site can provide in-panel answers on devices without a GPU.
+The picker lists local models first. Documentation answers work without a
+GPU. ChatGPT, Claude and Gemini follow. Selecting a provider sends nothing.
 
-## Browser sign-in on a static site
+## Static sites
 
-Serve the generated site over HTTPS or localhost. The defaults below need
-no server process or registration with an identity provider. The reader
-authorizes [OpenRouter](https://openrouter.ai/docs/guides/overview/auth/oauth)
-in a separate portrait popup. The assistant requests 390 × 780 pixels where
-space permits. Some browsers choose their own dimensions or open a tab.
+By default, **Open** launches the provider's own chat in a portrait popup.
+Readers can sign in there. **Review** prepares an editable prompt on the
+device. Readers can copy it, paste it into chat and use **Paste a reply**
+to add the response to the Assistant with relevant documentation links.
+The Assistant never reads the clipboard or the provider's page. Pasted
+answers are labelled and kept with the conversation in this tab.
+
+Set `cloud: false` in `.smgen-assistant.yaml` to remove cloud choices.
+A mapping shows only the named providers. Leave `handoff` for a normal
+direct chat link. Use an HTTPS origin only for a sign-in Worker you own.
 
 ```yaml
 cloud:
-  chatgpt: openrouter
-  claude: openrouter
-  gemini: openrouter
+  chatgpt: https://login.example.org
+  claude: https://login.example.org
+  gemini: handoff
 ```
 
-These choices route to GPT-5.4 mini, Claude Haiku 4.5 and Gemini 3.1 Flash
-Lite. OpenRouter charges the reader’s OpenRouter account. The consent page
-prefills a $1 cap and one-hour expiration. The reader can edit both before
-approving. Chat subscriptions are separate.
+## Add a sign-in popup
 
-- Keep the launcher, frame and callback on the same trusted origin.
-  The existing `__smgen-assistant/frame.html` handles the return. Preserve
-  its query string through redirects and exclude callback parameters from
-  access logs. Use trusted scripts only. Scripts running on your origin
-  could intercept a credential or use it to spend the reader’s credits.
-- Allow `https://openrouter.ai` in the frame’s `connect-src` if you use CSP.
-  Sign-in uses a popup, Web Crypto, PKCE with S256 and BroadcastChannel.
-  The assistant holds the key only in memory. It sends the key exclusively
-  to OpenRouter. Refreshing, disconnecting or selecting a local mode drops
-  the key. Revoke it with **Manage key** or in [key settings](https://openrouter.ai/keys).
-- **Ask** sends only the current question, instructions and matching
-  passages to OpenRouter and the model provider. Requests use
-  [data_collection set to deny](https://openrouter.ai/docs/guides/routing/provider-selection)
-  for provider routing. If a request fails, the user chooses whether to retry.
-  The assistant never silently sends a local question to a cloud provider.
+Use this option if you have registered a web sign-in app. It needs no
+running Node server. A click opens the Worker, which sends the reader to
+the official authorization page. After verifying identity it discards
+the tokens and sends the same window to the official chat. This does not
+give the site a model API credential or grant access to a subscription.
+The provider may still require a separate chat login. A direct chat link
+in the review dialog remains available to readers without OAuth.
 
-Use `cloud: false` to hide the group. A mapping enables only the named
-entries. Set an entry to `handoff` for copy and paste only. Readers can also
-use **Review prompt** before connecting to OpenRouter.
-
-## Optional direct provider sign-in
-
-For a deployment with its own provider registrations, substitute an HTTPS
-service origin for the relevant entries, for example
-`claude: https://assistant-api.example.org`. The following instructions
-apply only to this optional setup.
-
-The package includes a small Node service. Run it separately from the static
-site. An OAuth login proves identity. The server uses a site-funded API key
-for the matching provider unless explicitly configured for the single-user
-ChatGPT plan flow below. Ordinary consumer subscriptions do not supply a
-website with API keys.
-
-1. Use a dedicated HTTPS service origin and a site origin you trust. Set
-   `CLOUD_ORIGIN` to the public origin of the service. Set `ASSISTANT_FRAME`
-   to the exact HTTPS URL of the existing `__smgen-assistant/frame.html`
-   including any site prefix. Keep the frame and embedding pages on the
-   same origin. Omit query strings and fragments.
-2. Register each web app and its exact callback below. Enable the authorization
-   code flow with PKCE. Configure client secret POST for a confidential client.
-   Keep all credentials in the service's secret store. Put only the public
-   service origin in the YAML. Do not use a build-time environment file
-   underneath the site's pages, static files or output directory.
-3. Run the service from a project with the installed package. Use Node 22
-   or a current Node 20 release. Proxy HTTPS to its loopback listener, preserving
-   the public Host header. The default port is 8790. Suppress callback query
-   strings, authorization headers and request bodies in logs.
-4. Rebuild the static site. If using a Content Security Policy, allow the
-   configured service in the frame's `connect-src`. Allow the sign-in tab.
-   The provider redirects to the service, which returns a one-use ticket to
-   the existing frame in the new tab. Only a reader who then clicks **Ask**
-   sends the current question and retrieved excerpts to the service and model.
+1. From your SMGen site, install `smgen-deploy` and `smgen-assistant` as
+   development dependencies. Run `npx smgen-deploy cloudflare-worker main
+   --from smgen-assistant`. The generated workflow reads the Worker
+   from the locked npm package. A site deployed to any static host can
+   use it. See [Cloudflare deployment](https://seanmorris.github.io/smgen-extras/cloudflare.html).
+2. Set a unique Worker name and the exact public HTTPS `OAUTH_ORIGIN` in
+   `cloudflare/smgen-assistant/wrangler.toml`. Choose a dedicated,
+   trusted origin without a path or trailing slash. Register each enabled
+   provider with the matching callback below. Set only its public client
+   ID in TOML. Some providers require approval.
+3. Set `CLOUDFLARE_ACCOUNT_ID` as a GitHub Actions variable and
+   `CLOUDFLARE_WORKERS_API_TOKEN` as a repository secret for publishing.
+   Review and commit the workflow, TOML and npm manifests. The Worker
+   refuses sign-in until its runtime secrets are present.
+4. Store `OAUTH_COOKIE_KEY` as a Worker secret. Generate 32 random bytes
+   in unpadded base64url format, for example using the pipeline below
+   in your own trusted terminal. Use Wrangler's secret prompt for each
+   confidential client. Google requires `GEMINI_CLIENT_SECRET`. Set
+   `CHATGPT_CLIENT_SECRET` and `CLAUDE_CLIENT_SECRET` for confidential
+   clients using secret POST. Leave those unset for registered public
+   clients. Use ES256 for Claude ID tokens.
+5. Set the selected entries in `.smgen-assistant.yaml` to the Worker
+   origin, rebuild and test with a registered account. Leave providers
+   without registration on `handoff`.
 
 ```sh
-export CLOUD_ORIGIN=https://assistant-api.example.org
-export ASSISTANT_FRAME=https://docs.example.org/manual/__smgen-assistant/frame.html
-node node_modules/smgen-assistant/cloud/server.mjs
+config=cloudflare/smgen-assistant/wrangler.toml
+node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))' |
+  npx wrangler secret put OAUTH_COOKIE_KEY --config "$config"
+npx wrangler secret put GEMINI_CLIENT_SECRET --config "$config"
 ```
 
-For each enabled provider, set all four environment variables using the given
-prefix. For example, Gemini uses `GEMINI_CLIENT_ID`, `GEMINI_CLIENT_SECRET`,
-`GEMINI_API_KEY` and `GEMINI_MODEL`. Choose a text model available to the API
-account. Clients cannot override it. Omit the secret only for registered
-public ChatGPT or Claude clients.
+| Sign-in app | Public setting | Callback on OAUTH_ORIGIN |
+| --- | --- | --- |
+| [ChatGPT](https://developers.openai.com/siwc/website) | `CHATGPT_CLIENT_ID` | `/chatgpt/callback` |
+| [Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude) | `CLAUDE_CLIENT_ID` | `/claude/callback` |
+| [Google](https://developers.google.com/identity/openid-connect/openid-connect) | `GEMINI_CLIENT_ID` | `/gemini/callback` |
 
-| Sign-in registration | Prefix | Callback path on CLOUD_ORIGIN | Inference |
-| --- | --- | --- | --- |
-| [Sign in with ChatGPT](https://developers.openai.com/siwc/website) | CHATGPT | `/chatgpt/callback` | OpenAI Responses API |
-| [Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude) | CLAUDE | `/claude/callback` | Anthropic Messages API |
-| [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) | GEMINI | `/gemini/callback` | Gemini generateContent |
-
-ChatGPT web sign-in and Claude sign-in may require provider approval.
-Keep Claude on the default ES256 signing algorithm. Set up the Google OAuth
-consent screen and enable the Gemini API for the billing project. Provider
-API billing is separate from ChatGPT, Claude and Gemini chat subscriptions.
-
-### Operating limits
-
-This is a single-process reference service. Anyone allowed to sign in to the
-configured OAuth app can use its model. Set provider budgets and edge rate
-limits before exposing a funded endpoint. Authenticated visitors can make
-custom requests within the limits. Do not rely on browser prompt formatting
-for access control. The example allows 10 requests per identity and 100
-across the process per hour. The counters reset on restart. Use shared
-storage and enforce spending limits separately for multiple instances.
-
-The server validates state, a browser cookie, PKCE, the ID-token signature,
-issuer, audience, expiration and nonce. It stores short-lived sessions in
-memory. The frame holds only an opaque service handle. It drops the handle
-on reload, sign-out or a switch to another mode. Sign-out and mode switches
-also attempt to end the server session, which expires within 30 minutes.
-Provider logins and previously saved messages in this tab are independent.
-Choose **New chat** to clear the conversation.
+The Worker accepts only login and callback navigations. It binds the
+authorization request to a five-minute encrypted, HttpOnly browser cookie.
+It checks state, PKCE, the ID token signature, issuer, audience, nonce and
+expiry. Keep callback query strings out of logs. The Worker stores no
+accounts, accepts no prompt and holds no model API key. The GitHub editor
+uses its own Worker and credentials.
 
 ## Use an eligible ChatGPT plan on your own device
 

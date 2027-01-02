@@ -36,11 +36,11 @@ grounding, model selection, launcher states, and browser isolation.
 
 ## Test cloud choices locally
 
-After building, run `node eval/browser-oauth.mjs` to test the default static
-sign-in flow and `node eval/cloud-browser.mjs` for the optional service.
-Both tests simulate provider responses and block live requests. They use
-Chromium at `/usr/bin/chromium` by default. For WebKit, set `BROWSER=webkit`
-and `BROWSER_PATH` to the Playwright WebKit executable.
+After building, test the three popup flows with `node eval/browser-oauth.mjs`
+and the personal listener with `node eval/cloud-browser.mjs`. Use Chromium at
+`/usr/bin/chromium` or set `BROWSER_PATH` to the executable. Use
+`BROWSER=webkit` with a Playwright WebKit executable for WebKit.
+Both tests simulate provider responses and block model downloads.
 
 ## Build the Package
 

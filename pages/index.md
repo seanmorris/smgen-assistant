@@ -57,8 +57,8 @@ corpus from the site's Markdown and runs WebLLM in the visitor's browser.
 Local questions, excerpts and answers stay on that device. Readers can
 also [choose a cloud provider](cloud.html) below the local models.
 
-The default setup uses static files. Sign in with OpenRouter to get cloud
-answers in the assistant using your own credits.
+The default setup uses static files. A site can add a Cloudflare Worker
+for OAuth sign-in.
 
 ## Requirements
 

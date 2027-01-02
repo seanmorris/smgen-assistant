@@ -1,6 +1,6 @@
 // @ts-check
 
-import { defaultCloud, providers } from "../shared/cloud.mjs";
+import { defaultCloud, personalEndpoint, providers } from "../shared/cloud.mjs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -199,14 +199,14 @@ function cloudOptions(value) {
     const provider = providers.find((item) => item.id === key);
     if (!provider) throw new Error("Unknown cloud setting. Keep credentials outside the site.");
     if (entry === false) continue;
-    if (entry === "handoff" || entry === "openrouter") {
+    if (entry === "handoff") {
       result[provider.id] = entry;
       continue;
     }
-    const message = "Expected openrouter, handoff or a public HTTPS service origin for cloud." + key;
+    const message = "Expected your HTTPS OAuth Worker origin or handoff for cloud." + key;
     if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
     const url = new URL(entry);
-    if ((url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1"))
+    if ((url.protocol !== "https:" && !personalEndpoint(key, url.origin))
         || (entry !== url.origin && entry !== url.origin + "/")) throw new Error(message);
     result[provider.id] = url.origin;
   }

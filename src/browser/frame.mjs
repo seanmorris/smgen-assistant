@@ -1,7 +1,7 @@
 // @ts-check
 
-import { providers } from "../shared/cloud.mjs";
-import { finishSignIn, prepareProof, reviewPrompt, signIn } from "./cloud.mjs";
+import { personalEndpoint, providers } from "../shared/cloud.mjs";
+import { callService, finishSignIn, popupFeatures, reviewPrompt, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
 import { fitPrompt, promptMessages, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
@@ -69,11 +69,9 @@ const accountButton = /** @type {HTMLButtonElement} */ (document.querySelector("
 /** @type {typeof providers[number] | undefined} */
 let provider;
 let endpoint = "";
-const reviewButton = /** @type {HTMLButtonElement} */ (document.querySelector("#cloud-review"));
-/** @type {import("./cloud.mjs").CloudSession | null} */
-let session = null;
-/** @type {Awaited<ReturnType<typeof prepareProof>> | null} */
-let proof = null;
+let oauth = "";
+let session = "";
+let cloudModel = "";
 /** @type {AbortController | null} */
 let login = null;
 /** @type {MLCEngineInterface | null} */
@@ -307,8 +305,7 @@ function showRetry(article, question, message) {
 function setWorking(working) {
   questionElement.disabled = working || !config;
   submitButton.disabled = questionElement.disabled || Boolean(endpoint && !session);
-  accountButton.disabled = working || (endpoint === "openrouter" && !session && !login && !proof);
-  reviewButton.disabled = working;
+  accountButton.disabled = working;
   modelSelectElement.disabled = working || !config;
   submitButton.hidden = Boolean(generation);
   cancelButton.hidden = !generation;
@@ -375,9 +372,7 @@ function configureModelPicker(adapter) {
   modelSelectElement.replaceChildren(local);
   for (const choice of providers) {
     const service = config.cloud?.[choice.id];
-    const label = service === "openrouter" ? choice.label + " · OpenRouter" :
-      choice.name + (service === "handoff" ? " ↗" : "");
-    if (service) cloud.append(new Option(label, "smgen:" + choice.id));
+    if (service) cloud.append(new Option(choice.name + (personalEndpoint(choice.id, service) ? "" : " ↗"), "smgen:" + choice.id));
   }
   if (cloud.children.length) modelSelectElement.append(cloud);
   modelSelectElement.value = selectedModel?.id ?? "smgen:docs";
@@ -387,60 +382,48 @@ function configureModelPicker(adapter) {
 
 /** State exactly what pressing Ask will share. Selecting a provider never starts sign-in. */
 function updateCloudPanel() {
-  if (endpoint !== "openrouter") proof = null;
   cloudPanel.hidden = !provider;
   submitButton.textContent = provider && !endpoint ? "Review" : "Ask";
   if (!provider) return;
-  const routed = endpoint === "openrouter";
-  accountButton.hidden = !endpoint;
-  reviewButton.hidden = !routed || Boolean(login || session);
-  accountButton.classList.toggle("secondary", Boolean(session || login));
-  if (login) {
-    accountButton.textContent = "Cancel";
-    accountButton.disabled = false;
-    cloudNotice.textContent = "Complete sign-in in the new window. Allow pop-ups if it didn’t open.";
-  } else if (routed) {
-    accountButton.textContent = session ? "Disconnect" : "Sign in with OpenRouter";
-    if (!session && !proof) {
-      accountButton.disabled = true;
-      prepareProof().then(value => {
-        if (endpoint !== "openrouter" || session || login) return;
-        proof = value;
-        accountButton.disabled = false;
-      }).catch(error => {
-        if (endpoint === "openrouter" && !login && !session) cloudNotice.textContent = error.message;
-      });
-    }
-    cloudNotice.textContent = "Ask sends your question and excerpts to OpenRouter and the model provider. " +
-      (session ? "Using your credits. " : "Your OpenRouter credits apply.");
-  } else if (endpoint) {
-    accountButton.textContent = session ? "Sign out" : "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name);
-    cloudNotice.textContent = "Ask shares your question and matching excerpts with " + provider.name + " via " + new URL(endpoint).host + "." +
-      (!session ? "" : session.billing === "plan" ? " Using your ChatGPT plan. " : " Site pays for API usage.");
-  } else {
-    cloudNotice.textContent = "Review a prompt to paste into " + provider.name + ". Nothing is sent automatically.";
+  accountButton.hidden = false;
+  if (!endpoint) {
+    accountButton.classList.remove("secondary");
+    accountButton.textContent = oauth ? "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name) + " ↗"
+      : "Open " + provider.name + " ↗";
+    cloudNotice.textContent = (oauth ? "Sign-in via " + new URL(oauth).host + ". " : "") +
+      "Review and copy your prompt. Replies open in " + provider.name + ".";
+    return;
   }
-  if (session?.manage) {
+  accountButton.classList.toggle("secondary", Boolean(session || login));
+  accountButton.textContent = login ? "Cancel" : session ? "Sign out" :
+    "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name);
+  cloudNotice.textContent = login ? "Complete sign-in in the popup."
+    : "Ask sends your question and matching passages through your local listener to ChatGPT using your plan. ";
+  if (session) {
     const manage = document.createElement("a");
-    manage.textContent = routed ? "Manage key" : "Manage usage";
-    manage.href = session.manage;
+    manage.textContent = "Manage usage";
+    manage.href = "https://chatgpt.com/settings/usage";
     manage.target = "_blank";
     manage.rel = "noopener noreferrer";
     cloudNotice.append(manage);
   }
-  statusElement.textContent = routed ? provider.label + " · Cloud" : provider.name + " · " + (session?.model || "Cloud");
+  statusElement.textContent = provider.name + " · " + (session && cloudModel ? cloudModel : "Cloud");
 }
 
 /** Forget this frame's session before switching providers, even when the service is offline. */
 function disconnect() {
   login?.abort();
   login = null;
-  session?.close();
-  session = null;
+  if (session) void callService(endpoint + "/logout", session, {}).catch(() => {});
+  session = "";
 }
 
 accountButton.addEventListener("click", async () => {
-  if (generation || !endpoint) return;
+  if (generation || !provider) return;
+  if (!endpoint) {
+    window.open(oauth || provider.url, "_blank", popupFeatures(window));
+    return;
+  }
   if (session || login) {
     disconnect();
     updateCloudPanel();
@@ -451,14 +434,10 @@ accountButton.addEventListener("click", async () => {
   login = attempt;
   updateCloudPanel();
   try {
-    const oneUse = proof;
-    proof = null;
-    const handle = await signIn(endpoint, attempt.signal, oneUse);
-    if (attempt.signal.aborted) {
-      handle.close();
-      return;
-    }
-    session = handle;
+    const handle = await signIn(endpoint, attempt.signal);
+    if (attempt.signal.aborted) return;
+    session = handle.session;
+    cloudModel = handle.model;
     login = null;
     updateCloudPanel();
     setWorking(false);
@@ -523,12 +502,7 @@ async function changeModel() {
   if (!config || generation) return;
   const nextModel = models.find(({ id }) => id === modelSelectElement.value);
   if (modelSelectElement.selectedOptions[0]?.disabled) return;
-  const nextProvider = providers.find((choice) => modelSelectElement.value === "smgen:" + choice.id);
-  const service = nextProvider && config.cloud?.[nextProvider.id];
-  const nextEndpoint = service === "openrouter" ? service :
-    nextProvider && service && service !== "handoff" ? service + "/" + nextProvider.id : "";
-  // One explicit authorization covers the three OpenRouter models, never a site service.
-  if (login || endpoint !== "openrouter" || nextEndpoint !== "openrouter") disconnect();
+  disconnect();
   setWorking(true);
   const previousEngine = engine;
   engine = null;
@@ -541,14 +515,17 @@ async function changeModel() {
     console.warn("smgen-assistant: previous model did not release cleanly", error);
   } finally {
     selectedModel = nextModel ?? null;
-    provider = nextProvider;
-    endpoint = nextEndpoint;
+    provider = providers.find((choice) => modelSelectElement.value === "smgen:" + choice.id);
+    const service = provider && config.cloud?.[provider.id];
+    endpoint = provider ? personalEndpoint(provider.id, service) : "";
+    oauth = provider && service && service.startsWith("https://") && URL.canParse(service) && new URL(service).origin === service
+      ? service + "/" + provider.id + "/login" : "";
     if (nextModel) {
       try { localStorage.setItem(modelKey, nextModel.id); } catch {}
     }
     updateCloudPanel();
     modelNoteElement.textContent = nextModel ? modelNote(nextModel) : documentationNote;
-    if (!provider) statusElement.textContent = nextModel ? "Starts with your first question" : "Documentation";
+    statusElement.textContent = nextModel ? "Starts with your first question" : provider ? provider.name + " · Cloud" : "Documentation";
     liveStatusElement.textContent = (nextModel?.label ?? provider?.name ?? "Documentation") + " selected.";
     setWorking(false);
     questionElement.focus();
@@ -644,10 +621,9 @@ function reportEvaluationFailure(question, startedAt, retrieved, fitted, error) 
  * Retrieve passages locally before answering in the explicitly selected mode.
  *
  * @param {string} [suppliedQuestion]
- * @param {boolean} [review]
  */
-async function askQuestion(suppliedQuestion, review = false) {
-  if (!config || !corpus || generation || (!review && endpoint && !session)) return;
+async function askQuestion(suppliedQuestion) {
+  if (!config || !corpus || generation || (endpoint && !session)) return;
   const question = (suppliedQuestion ?? questionElement.value).trim();
   const startedAt = performance.now();
   if (!question) return;
@@ -662,9 +638,23 @@ async function askQuestion(suppliedQuestion, review = false) {
   const retrieved = retrieveChunks(corpus.chunks, question, {
     ...config.retrieval, currentUrl: pageContext.url, previousQuery: previousQuestion
   });
-  if (provider && (!endpoint || review)) {
+  if (provider && !endpoint) {
     const prompt = retrieved.length ? promptMessages(question, retrieved).map((message) => message.content).join("\n\n") : question;
-    reviewPrompt(provider, prompt);
+    const choice = provider;
+    reviewPrompt(choice, prompt, (reply) => {
+      const user = /** @type {TranscriptMessage} */ ({ role: "user", content: question });
+      const answer = /** @type {TranscriptMessage} */ ({
+        role: "assistant", content: "**Pasted reply · " + choice.name + "**\n\n" + reply, sources: sourceLinks(retrieved)
+      });
+      transcript.push(user, answer);
+      transcript = transcript.slice(-20);
+      storeTranscript();
+      appendMessage(user);
+      appendMessage(answer);
+      questionElement.value = "";
+      questionElement.dispatchEvent(new Event("input"));
+      questionElement.focus();
+    });
     return;
   }
   questionElement.value = "";
@@ -755,8 +745,9 @@ async function askQuestion(suppliedQuestion, review = false) {
         assistantMessage.content += text;
       }, generation.signal, (value) => { usage = value; });
     } else {
-      if (!provider || !session) throw new Error("Sign in again to continue.");
-      assistantMessage.content = await session.answer(provider, fitted.messages, generation.signal);
+      const result = await callService(endpoint + "/answer", session, { messages: fitted.messages }, generation.signal);
+      if (!result.answer) throw new Error("No complete answer was returned.");
+      assistantMessage.content = result.answer;
       finishReason = "stop";
     }
     const generationFinishedAt = performance.now();
@@ -803,7 +794,7 @@ async function askQuestion(suppliedQuestion, review = false) {
       activity.article.textContent = "Answer stopped.";
     } else if (provider) {
       if (error instanceof DOMException && error.name === "NotAllowedError") {
-        disconnect();
+        session = "";
         updateCloudPanel();
       }
       showRetry(activity.article, question, error instanceof Error ? error.message : "Cloud request failed.");
@@ -848,9 +839,6 @@ async function newChat() {
   questionElement.focus();
 }
 
-reviewButton.addEventListener("click", () => {
-  if (questionElement.reportValidity()) void askQuestion(undefined, true);
-});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   void askQuestion();
