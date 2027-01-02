@@ -139,3 +139,19 @@ export async function fitPrompt(question, sources, previousQuestion, countTokens
   promptTokens = await countTokens(messages);
   return promptTokens <= MAX_PROMPT_TOKENS ? { messages, sources: [], promptTokens } : null;
 }
+
+/**
+ * Use the personal listener’s actual message and JSON body limits. This path has no tokenizer
+ * or conversation history. Keep the same passage selection and truncation as local generation.
+ * @param {string} question
+ * @param {CorpusChunk[]} sources
+ */
+export async function fitPersonalPrompt(question, sources) {
+  const encoder = new TextEncoder();
+  // Return a pass/fail budget to fitPrompt without reporting it as a token measurement.
+  const result = await fitPrompt(question, sources, "", async messages =>
+    (messages[0]?.content.length ?? Infinity) <= 12000 &&
+    (messages[1]?.content.length ?? Infinity) <= 4000 &&
+    encoder.encode(JSON.stringify({ messages })).byteLength <= 48000 ? 0 : Infinity);
+  return result && { ...result, promptTokens: null };
+}
