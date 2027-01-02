@@ -42,6 +42,7 @@ const GROUNDED_EQUIVALENTS = new Map([
   ["view", ["open", "serve"]],
   ["without", ["absent", "missing"]],
   ["wins", ["highest", "override", "priority"]],
+  ["whole", ["complete"]],
   ["website", ["site"]]
 ]);
 
@@ -427,6 +428,69 @@ function wordingHasSourceSupport(text, source) {
   return supported >= minimumSupported && supported / words.length >= 0.4;
 }
 
+const OPPOSITES = [
+  ["enabled", "disabled"], ["required", "optional"], ["private", "public"],
+  ["include", "exclude"], ["supported", "unsupported"]
+];
+
+/**
+ * Reject instructions that share vocabulary with a passage but reverse its
+ * meaning. Only compare the action immediately following a negation. A
+ * warning elsewhere in a paragraph may be about a different setting.
+ * @param {string} text
+ * @param {string} documentation
+ * @param {string[]} literals
+ */
+function contradictsSource(text, documentation, literals) {
+  const claim = text.toLowerCase();
+  const passage = documentation.toLowerCase();
+  const words = new Set(claim.match(/[\p{L}\p{N}_]+/gu) ?? []);
+  const sourceWords = new Set(passage.match(/[\p{L}\p{N}_]+/gu) ?? []);
+  for (const [left, right] of OPPOSITES) {
+    if (!left || !right) continue;
+    if (words.has(left) && !sourceWords.has(left) && sourceWords.has(right)) return true;
+    if (words.has(right) && !sourceWords.has(right) && sourceWords.has(left)) return true;
+  }
+
+  const negative = /\b(?:never|not|cannot|avoid|don['’]t|doesn['’]t|isn['’]t)\s+(?:(?:be|to|longer)\s+)?([a-z]{3,})\b/gu;
+  const sentences = passage.split(/[.!?]\s+/u);
+  if (claim.match(negative) || passage.match(negative)) {
+    // Compare the most relevant sentence. "Does not need cleanup" elsewhere
+    // in a guide says nothing about whether you need to configure a site.
+    const anchors = [...words].filter(word => word.length > 2 && !QUERY_LOW_VALUE_WORDS.has(word));
+    const ranked = sentences.map(sentence => {
+      const terms = new Set(sentence.match(/[\p{L}\p{N}_]+/gu) ?? []);
+      return { sentence, terms, score: anchors.filter(word => terms.has(word)).length };
+    }).sort((a, b) => b.score - a.score);
+    const nearest = ranked[0];
+    if (nearest) {
+      const negatedClaim = new Set([...claim.matchAll(negative)].map(m => m[1]));
+      const negatedSource = new Set([...nearest.sentence.matchAll(negative)].map(m => m[1]));
+      for (const term of words) {
+        if (nearest.terms.has(term) && negatedClaim.has(term) !== negatedSource.has(term)) return true;
+      }
+    }
+  }
+
+  // Direction matters even when both names appear verbatim in a single sentence.
+  const relation = /`([^`]+)`\s+(takes precedence over|overrides|depends on|requires)\s+`([^`]+)`/gu;
+  for (const [, subject, verb, object] of claim.matchAll(relation)) {
+    if (![...passage.matchAll(relation)].some(m => m[1] === subject && m[2] === verb && m[3] === object)) return true;
+  }
+
+  // A setting and its condition must occur together. Do not join one
+  // setting's value to a neighboring setting's condition.
+  const condition = text.match(/\b(?:when|if|unless)\s+([^,.;]+)/iu)?.[1];
+  if (condition) {
+    const terms = [...topicTerms(condition)].filter(term => term.length > 3 && !QUERY_LOW_VALUE_WORDS.has(term));
+    for (const literal of literals.filter(value => /[:=]\s*\S/u.test(value))) {
+      if (terms.length >= 2 && !sentences.some(sentence => sentence.includes(literal.toLowerCase())
+        && terms.filter(term => sentence.includes(term)).length >= Math.ceil(terms.length / 2))) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Rank a generated block against one source after enforcing its literals.
  *
@@ -439,6 +503,7 @@ function generatedSourceScore(text, source) {
   const literals = technicalLiterals(text);
   const documentation = comparable(source.content);
   if (literals.some((literal) => !literalHasSourceSupport(literal, documentation))) return -1;
+  if (contradictsSource(text, documentation, literals)) return -1;
   // A warning about a missing key must be about that key in the source.
   // Sharing words with some other warning in the same passage isn't enough.
   for (const match of text.matchAll(/\b(?:without|missing|lacks?)\s+(?:an?\s+|the\s+)?`([^`]+)`/giu)) {
@@ -554,7 +619,7 @@ function answerSentences(answer) {
     const marker = block.match(/^(?:[-*+]|\d+\.)\s+/u)?.[0] ?? "";
     const text = block.slice(marker.length).replace(/\s*\n\s*/gu, " ").replace(/\[Source \d+\]/gu, "").trim();
     if (!segmenter) return [{ text, paragraph, marker }];
-    const mask = text.replace(/`[^`]*`/gu, code => "x".repeat(code.length));
+    const mask = text.replace(/`[^`]*`/gu, code => "X" + "x".repeat(code.length - 1));
     return Array.from(segmenter.segment(mask), ({ index, segment }) => ({
       text: text.slice(index, index + segment.length).trim(), paragraph, marker
     }));
@@ -602,7 +667,7 @@ export function formatGeneratedAnswer(answer, sources, finishReason, question = 
   const matched = [];
   for (const [blockIndex, { text: raw, paragraph, marker }] of rawBlocks.entries()) {
     // A bare affirmation cannot be verified independently of the claim.
-    if (prose && /^(?:yes|no)[.!]?$/iu.test(raw.trim())) continue;
+    if (prose && /^(?:yes|no|sure|ok|okay|not always|not quite|here are the steps|here[’']s how)[.!:]?$/iu.test(raw.trim())) continue;
     const sentence = prose ? raw.replace(/^(?:yes|no),\s+/iu, "").replace(/^\*\*([^*]+):\*\*\s*/u, "") : raw;
     if (!sentence && prose) continue;
     const normalized = stripAnswerFormLabel(sentence
