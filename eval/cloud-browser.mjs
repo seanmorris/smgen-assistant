@@ -24,7 +24,7 @@ const site = createServer(async (req, res) => {
   if (path === "/config.json") {
     const config = { title: "Documentation", greeting: "Test", models: [
       { id: "large-q4f16_1", label: "Large", quality: 2 }, { id: "small", label: "Small", quality: 1 }
-    ], retrieval: { maxChunks: 1, maxCharacters: 3000 }, cloud: { chatgpt: origin.origin, claude: "handoff", gemini: "handoff" } };
+    ], retrieval: { maxChunks: 1, maxCharacters: 3000 }, cloud: { chatgpt: origin.origin } };
     return res.end(JSON.stringify(config));
   }
   if (path === "/corpus.json") return res.end(JSON.stringify({ chunks: [{
@@ -43,7 +43,7 @@ const provider = {
   start: tx => origin.origin + "/" + tx.id + "/callback?state=" + tx.state,
   finish: async () => {
     if (denied) throw new Error("denied");
-    return { who: "test", token: "private" };
+    return { who: "test", token: "private", plan: true, model: "eligible-model", displayName: "Test GPT" };
   },
   answer: async (account, prompt, signal) => {
     requests.push(prompt);
@@ -87,7 +87,7 @@ try {
     const select = f.locator("#model-select");
     await f.locator("#question:enabled").waitFor();
     assert.deepEqual(await select.locator("option").evaluateAll(items => items.map(x => x.value)),
-      ["large-q4f16_1", "small", "smgen:docs", "smgen:chatgpt", "smgen:claude", "smgen:gemini"]);
+      ["large-q4f16_1", "small", "smgen:docs", "smgen:chatgpt"]);
     assert.equal(await select.inputValue(), mode === "desktop" ? "small" : "smgen:docs");
     assert.equal(await select.locator("option").first().isDisabled(), true);
     assert.equal(await select.evaluate(() => Boolean(window.gpuRequested)), false);
@@ -95,23 +95,21 @@ try {
     await f.locator("#question").fill("Earlier private question about smgen init");
     await f.locator("#submit").click();
     await f.locator(".sources").waitFor();
-    await select.selectOption("smgen:gemini");
     await f.locator("#question").fill("How do I create a site with smgen init?");
-    await f.locator("#submit").click();
-    const draft = await f.locator("dialog textarea").inputValue();
-    assert.match(draft, /smgen init/);
-    assert(!draft.includes("Earlier private"));
-    assert.equal(await f.locator("dialog a").getAttribute("href"), "https://gemini.google.com/app");
-    await f.locator("dialog button").first().click();
     await select.selectOption("smgen:chatgpt");
     const account = f.locator("#cloud-account");
     assert(await f.locator("#submit").isDisabled());
+    assert.equal(await account.innerText(), "Sign in with ChatGPT");
+    assert.equal(await f.locator("#submit").innerText(), "Ask");
     denied = true;
     await account.click();
     await f.locator("#cloud-notice").filter({ hasText: "cancelled" }).waitFor();
     denied = false;
     await account.click();
     await account.filter({ hasText: "Sign out" }).waitFor();
+    assert.equal(await f.locator("#status").innerText(), "ChatGPT · Test GPT");
+    assert.equal(await f.locator("#question").inputValue(), "How do I create a site with smgen init?");
+    assert.equal(await f.locator("dialog").count(), 0);
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/" + mode + ".png" });
     assert(await select.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const count = requests.length;

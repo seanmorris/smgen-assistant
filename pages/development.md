@@ -34,13 +34,14 @@ The project does not run Lighthouse or synthetic performance checks. Regression
 tests verify deferred loading, generated output, retrieval, prompt fitting,
 grounding, model selection, launcher states, and browser isolation.
 
-## Test cloud choices locally
+## Test model choices locally
 
-After building, test the three popup flows with `node eval/browser-oauth.mjs`
-and the personal listener with `node eval/cloud-browser.mjs`. Use Chromium at
-`/usr/bin/chromium` or set `BROWSER_PATH` to the executable. Use
-`BROWSER=webkit` with a Playwright WebKit executable for WebKit.
-Both tests simulate provider responses and block model downloads.
+After building, run `node eval/browser-oauth.mjs` to check static sites and
+older configurations, then `node eval/cloud-browser.mjs` to test personal
+ChatGPT sign-in, answers, cancellation and sign-out with a simulated account.
+Both tests block model downloads. Use Chromium at `/usr/bin/chromium` or
+set `BROWSER_PATH` to the executable. For WebKit, set `BROWSER=webkit`
+and point `BROWSER_PATH` to a Playwright WebKit executable.
 
 ## Build the Package
 

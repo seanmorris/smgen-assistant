@@ -90,7 +90,7 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
       }
       if (req.method === "GET" && action === "callback") {
         const tx = pending.get(searchParams.get("state"));
-        if (!tx || tx.id !== id || !(req.headers.cookie || "").split(/;\s*/).includes(cookie + "=" + tx.binding)) return send(403);
+        if (!tx || tx.id !== id || searchParams.getAll("state").length !== 1 || !(req.headers.cookie || "").split(/;\s*/).includes(cookie + "=" + tx.binding)) return send(403);
         pending.delete(tx.state);
         res.setHeader("Set-Cookie", cookie + "=; Max-Age=0" + flags);
         const result = new URL(frame);
@@ -118,9 +118,10 @@ export function gateway({ origin, frame, providers, limit = 100, perUser = 10 })
         const ticket = tickets.get(key);
         if (!ticket || ticket.id !== id) return send(401);
         tickets.delete(key);
+        if (!ticket.account.plan || !ticket.account.model || ticket.account.expires <= Date.now()) return send(403);
         const session = secret();
         sessions.set(session, { ...ticket, until: Math.min(ticket.account.expires ?? Infinity, Date.now() + 30 * minute) });
-        return send(200, { session, billing: "plan", model: ticket.account.model });
+        return send(200, { session, billing: "plan", model: ticket.account.displayName || ticket.account.model });
       }
       const record = sessions.get(key);
       if (!record || record.id !== id) return send(401);

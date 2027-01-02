@@ -54,18 +54,16 @@ menus:
 smgen-assistant adds a local documentation assistant to an
 [SMGen](https://seanmorris.github.io/smgen/) site. It builds a static search
 corpus from the site's Markdown and runs WebLLM in the visitor's browser.
-Local questions, excerpts and answers stay on that device. Readers can
-also [choose a cloud provider](cloud.html) below the local models.
-
-The default setup uses static files. A site can add a Cloudflare Worker
-for OAuth sign-in.
+Local questions, excerpts and answers stay on that device. **Documentation**
+finds relevant passages and links without loading a model. The site runs
+entirely from static files.
 
 ## Requirements
 
 The build requires Node.js 20 or newer and an existing SMGen site. See the
 [SMGen installation guide](https://seanmorris.github.io/smgen/index.html) to
 create one. Local generation requires WebGPU and enough memory for one
-configured model. Other devices can use documentation excerpts or a cloud provider.
+configured model. Other devices can use documentation excerpts.
 
 Install the package in the site project:
 

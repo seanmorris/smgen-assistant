@@ -2,11 +2,7 @@
 import { base64url, EncryptJWT, jwtDecrypt } from "jose";
 import { identity, secret } from "./oidc.mjs";
 
-const chats = new Map([
-  ["chatgpt", "https://chatgpt.com/"],
-  ["claude", "https://claude.ai/new"],
-  ["gemini", "https://gemini.google.com/app"]
-]);
+const providers = new Set(["chatgpt", "claude", "gemini"]);
 const flags = "; Path=/; Secure; HttpOnly; SameSite=Lax";
 
 export async function handle(request, env, authorize = identity) {
@@ -23,7 +19,7 @@ export async function handle(request, env, authorize = identity) {
   };
   if (url.origin !== env.OAUTH_ORIGIN || url.protocol !== "https:") return fail(403);
   const [, id, action, ...extra] = url.pathname.split("/");
-  if (request.method !== "GET" || extra.length || !chats.has(id) || !["login", "callback"].includes(action))
+  if (request.method !== "GET" || extra.length || !providers.has(id) || !["login", "callback"].includes(action))
     return fail(404);
   const client = env[id.toUpperCase() + "_CLIENT_ID"];
   const clientSecret = env[id.toUpperCase() + "_CLIENT_SECRET"];
@@ -53,7 +49,7 @@ export async function handle(request, env, authorize = identity) {
     headers.set("Set-Cookie", cookie + "; Max-Age=0" + flags);
     if (params.has("error") || params.getAll("code").length !== 1 || !params.get("code")) return fail();
     await (await provider()).finish(tx, params);
-    return redirect(chats.get(id));
+    return new Response("Identity verified. You can close this window.", { headers });
   } catch {
     return fail();
   }

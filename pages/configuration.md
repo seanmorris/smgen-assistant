@@ -154,10 +154,10 @@ boundaries and overlapping pages and output directories.
 
 ## Change Models
 
-The selector lists local models first, followed by Documentation and
-[cloud providers](cloud.html). Use `cloud: false` to keep all processing
-local. An iPhone, iPad or browser without a compatible GPU starts with
-Documentation.
+The selector lists local models first, followed by Documentation.
+An iPhone, iPad or browser without a compatible GPU starts with Documentation.
+A [personal ChatGPT connection](cloud.html) appears last when configured.
+Omit `cloud` or set `cloud: false` to keep all processing local.
 
 Changing the selection releases the active engine. WebLLM downloads a
 selected local model on the next question and caches each model separately.

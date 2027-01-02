@@ -1,7 +1,5 @@
 // @ts-check
 
-/** @typedef {typeof import("../shared/cloud.mjs").providers[number]} Choice */
-
 /** WebKit may report the iframe dimensions as the entire screen. */
 function popupHost() {
   try {
@@ -56,7 +54,7 @@ export function finishSignIn() {
  * Start an interactive login. Provider credentials never enter the assistant frame.
  * @param {string} endpoint
  * @param {AbortSignal} signal
- * @returns {Promise<{session: string, plan: boolean, model: string}>}
+ * @returns {Promise<{session: string, model: string}>}
  */
 export async function signIn(endpoint, signal) {
   const channel = crypto.randomUUID();
@@ -71,7 +69,11 @@ export async function signIn(endpoint, signal) {
     if (typeof ticket !== "string" || !ticket) throw new Error("Sign-in was cancelled or timed out. Allow pop-ups and try again.");
     const result = await callService(endpoint + "/session", ticket, {}, signal);
     if (!result.session) throw new Error("Sign-in expired. Try again.");
-    return { session: result.session, plan: result.billing === "plan", model: result.model || "" };
+    if (result.billing !== "plan" || !result.model) {
+      void callService(endpoint + "/logout", result.session, {}).catch(() => {});
+      throw new Error("ChatGPT plan access and an eligible model are required. Sign in again or select Documentation.");
+    }
+    return { session: result.session, model: result.model };
   } finally {
     window.clearTimeout(timeout);
     bus.close();
@@ -110,82 +112,4 @@ export async function callService(url, credential, data, signal) {
     window.clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
-}
-
-/**
- * On a purely static installation, let the reader inspect the prompt and paste it into
- * the provider's own chat. Keep the question and sources out of URLs and window names.
- * @param {Choice} provider
- * @param {string} prompt
- * @param {(answer: string) => void} onReply
- */
-export function reviewPrompt(provider, prompt, onReply) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "cloud-review";
-  dialog.setAttribute("aria-label", "Review prompt");
-  dialog.innerHTML = `<header><strong>Review your prompt</strong>
-    <button type="button" class="icon-button" aria-label="Close review">×</button></header>
-    <p>Edit the excerpts, copy the prompt and paste it into the chat. You can bring the reply back here.</p>
-    <textarea aria-label="Prompt and documentation excerpts" spellcheck="false"></textarea>
-    <footer><button type="button">Copy prompt</button>
-    <a target="_blank" rel="noopener noreferrer"></a></footer>
-    <button type="button" class="text-button reply">Paste a reply</button><span role="status"></span>`;
-  const area = /** @type {HTMLTextAreaElement} */ (dialog.querySelector("textarea"));
-  area.value = prompt;
-  const link = /** @type {HTMLAnchorElement} */ (dialog.querySelector("a"));
-  link.href = provider.url;
-  link.onclick = (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    window.open(provider.url, "_blank", popupFeatures());
-  };
-  link.textContent = "Open " + provider.name + " ↗";
-  const status = /** @type {HTMLElement} */ (dialog.querySelector("[role=status]"));
-  area.oninput = () => { status.textContent = ""; };
-  dialog.querySelector("header button")?.addEventListener("click", () => dialog.close());
-  dialog.querySelector("footer button")?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(area.value);
-      status.textContent = "Copied. Paste into " + provider.name + " when ready.";
-    } catch {
-      area.focus();
-      area.select();
-      status.textContent = "Use your device’s Copy command for the selected text.";
-    }
-  });
-  const reply = /** @type {HTMLButtonElement} */ (dialog.querySelector(".reply"));
-  reply.onclick = () => {
-    const draft = area.value;
-    const title = /** @type {HTMLElement} */ (dialog.querySelector("strong"));
-    const note = /** @type {HTMLElement} */ (dialog.querySelector("p"));
-    const footer = /** @type {HTMLElement} */ (dialog.querySelector("footer"));
-    const back = document.createElement("button");
-    back.type = "button";
-    back.className = "text-button";
-    back.textContent = "Back to prompt";
-    back.onclick = () => {
-      dialog.close();
-      reviewPrompt(provider, draft, onReply);
-    };
-    title.textContent = "Reply from " + provider.name;
-    note.textContent = "Paste the reply below to add it to this tab’s conversation. Check it against the related documentation.";
-    area.value = "";
-    area.maxLength = 16000;
-    area.setAttribute("aria-label", "Reply from " + provider.name);
-    status.textContent = "";
-    footer.hidden = true;
-    reply.before(back);
-    reply.textContent = "Add to conversation";
-    reply.disabled = true;
-    area.oninput = () => { reply.disabled = !area.value.trim(); };
-    reply.onclick = () => {
-      if (!area.value.trim()) return;
-      dialog.close();
-      onReply(area.value.trim());
-    };
-    area.focus();
-  };
-  dialog.onclose = () => dialog.remove();
-  document.body.append(dialog);
-  dialog.showModal();
 }

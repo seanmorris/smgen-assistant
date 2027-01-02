@@ -1,6 +1,6 @@
 ---
-title: Cloud sign-in
-description: Choose ChatGPT, Claude or Gemini without downloading a local model.
+title: Personal ChatGPT access
+description: Use an eligible ChatGPT plan in a local installation of SMGen Assistant.
 weight: 5
 llms: guides
 menus:
@@ -8,61 +8,44 @@ menus:
     weight: 5
 ---
 
-# Cloud sign-in
+# Personal ChatGPT access
 
-Open the model list beneath the question box. Models that run on this
-device appear first. **Documentation** finds answers without a model.
-**ChatGPT**, **Claude** and **Gemini** appear in the **Cloud · Sign in** group below
-them. Choosing one never sends a question or downloads a local model.
+The hosted demo offers local models and **Documentation**. A personal
+installation can also use [ChatGPT plan access](https://developers.openai.com/siwc/token-sharing-open-source)
+with a listener running on the reader's own computer.
 
-## Ask in a provider’s chat
+## Ask in the Assistant
 
-1. Choose a provider and select **Sign in to ChatGPT**, **Sign in to Claude**
-   or **Sign in to Gemini**. Sign in on the provider’s own site. If you’re
-   already signed in, you can skip this step.
-2. Type a question. Select **Review** to inspect the
-   question and related documentation. Edit or remove anything you want
-   to keep private.
-3. Select **Copy prompt** and **Open**. Paste the prompt and send it. If clipboard access is blocked,
-   copy the selected text using your device’s Copy command.
-4. To keep the response here, copy it from chat, return to **Review**,
-   select **Paste a reply** and add it to the conversation. Check pasted
-   replies against the linked documentation. **New chat** clears the
-   conversation in this tab.
+1. Open the model picker and choose **ChatGPT** below **Documentation**.
+2. Select **Sign in with ChatGPT**. In the OpenAI popup, choose your account
+   and approve plan use. The Assistant checks that the account has access
+   to a model before enabling **Ask**.
+3. Type your question and press **Ask**. OpenAI receives the question and
+   relevant passages. The response appears with source links in this conversation.
+4. Select **Sign out** to end the session or switch back to a local option.
 
-The arrow beside a name means the answer appears in a separate chat.
-The assistant asks for a portrait popup up to 720 × 940 pixels. Browsers
-can choose a different size or open a tab.
+## Connect a personal installation
 
-## Sign in from the Assistant
-
-On sites with a registered sign-in app, the account button opens
-**Sign in with ChatGPT**, **Sign in with Claude** or **Sign in with Google**
-for Gemini. After sign-in the popup goes to the selected chat. You might
-need to sign into the chat separately. Web sign-in verifies identity and
-does not enable automatic replies from a consumer subscription.
-
-## Configure a site
-
-By default, sign-in and chat both open on the provider’s site. Set `cloud: false`
-in `.smgen-assistant.yaml` to hide the group. A mapping shows only the
-listed providers. This example uses the site's own sign-in Worker for
-ChatGPT and Claude and a direct link for Gemini.
+Use a trusted local site. Add the following setting to
+`.smgen-assistant.yaml`, then rebuild.
 
 ```yaml
 cloud:
-  chatgpt: https://login.example.org
-  claude: https://login.example.org
-  gemini: handoff
+  chatgpt: http://127.0.0.1:8790
 ```
 
-To generate a separate Worker workflow with `smgen-deploy`, run
-`npx smgen-deploy cloudflare-worker main --from smgen-assistant`.
-Register the exact callbacks and set Worker secrets as described in
-`node_modules/smgen-assistant/cloud/README.md`. The Worker handles
-sign-in only. It never receives prompts or replies.
+Run the [personal listener](https://github.com/seanmorris/smgen-assistant/blob/master/cloud/README.md)
+on the same computer as the browser. Give it the exact URL of that site's
+Assistant frame. It registers the installation with OpenAI and keeps
+provider tokens in memory. Only the Assistant session reaches the browser.
 
-The package also includes a separate personal option for [eligible
-ChatGPT plans](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).
-Only that option uses a listener on the reader’s own computer and can
-return a cloud answer directly inside the panel. See the same setup guide.
+## Public sites and intranets
+
+Leave `cloud` unset for local processing. No external access to the
+documentation server is required.
+
+[Website sign-in](https://developers.openai.com/siwc/website) alone cannot
+authorize model requests. OpenAI directs operators of remotely hosted
+products to its [plan access form](https://openai.com/form/sign-in-with-chatgpt-interest/).
+Installing the plugin does not grant that access. The model picker ignores
+older standalone login links.

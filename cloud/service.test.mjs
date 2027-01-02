@@ -18,7 +18,7 @@ test("sign-in binds state, browser and provider, consumes tickets once and limit
   let answers = 0;
   const stub = {
     start: tx => "https://accounts.example.org/?state=" + tx.state,
-    finish: async () => ({ who: "reader", token: "keep-out-of-the-browser" }),
+    finish: async () => ({ who: "reader", plan: true, model: "model-id", displayName: "My model", token: "keep-out-of-the-browser" }),
     answer: async (account, prompt) => {
       assert.equal(account.token, "keep-out-of-the-browser");
       assert.deepEqual(prompt, messages);
@@ -46,6 +46,7 @@ test("sign-in binds state, browser and provider, consumes tickets once and limit
   assert.equal((await request(callback)).status, 403);
   assert.equal((await request(callback + "tampered", { cookie })).status, 403);
   assert.equal((await request(callback.replace("chatgpt", "claude"), { cookie })).status, 403);
+  assert.equal((await request(callback + "&state=" + state, { cookie })).status, 403);
   const response = await request(callback, { cookie });
   assert.equal(response.status, 303);
   assert.equal((await request(callback, { cookie })).status, 403);
@@ -57,7 +58,9 @@ test("sign-in binds state, browser and provider, consumes tickets once and limit
   const headers = { origin: frame.origin, authorization: "Bearer " + params.get("ticket"), "content-type": "application/json" };
   assert.equal((await request("/chatgpt/session", { ...headers, origin: "https://wrong.example.org" }, {})).status, 403);
   const result = await (await request("/chatgpt/session", headers, {})).json();
-  assert.deepEqual(Object.keys(result), ["session", "billing"]);
+  assert.deepEqual(Object.keys(result), ["session", "billing", "model"]);
+  assert.equal(result.model, "My model");
+  assert.equal(result.billing, "plan");
   assert.equal((await request("/chatgpt/session", headers, {})).status, 401);
   headers.authorization = "Bearer " + result.session;
   assert.equal((await request("/claude/answer", headers, { messages })).status, 401);
@@ -99,7 +102,9 @@ for (const name of ["chatgpt", "claude", "gemini", "plan"]) {
       }
       if (url.endsWith("/models")) {
         assert.equal(init.headers.Authorization, "Bearer user-token");
-        return Response.json({ models: [{ visibility: "list", slug: "fixed" }] });
+        return Response.json({ models: [
+          { visibility: "hidden", slug: "private" }, { visibility: "list", slug: "fixed", display_name: "Eligible model" }
+        ] });
       }
       calls++;
       const body = JSON.parse(init.body);
@@ -123,6 +128,13 @@ for (const name of ["chatgpt", "claude", "gemini", "plan"]) {
     assert.equal(login.searchParams.get("code_challenge"), createHash("sha256").update(tx.verifier).digest("base64url"));
     assert.equal(login.searchParams.get("client_id"), plan ? "dynamic_agent_client" : "client");
     const params = new URLSearchParams({ iss: issuer, code: "code", client_id: "client" });
+    if (plan) {
+      assert.equal(login.searchParams.get("resource"), "https://api.openai.com/v1");
+      assert(login.searchParams.get("scope").includes("chatgpt.tokens.use.direct"));
+      assert.equal(login.searchParams.get("redirect_uri"), "http://127.0.0.1:8900/chatgpt/callback");
+      await assert.rejects(provider.finish(tx, new URLSearchParams("code=x&client_id=dynamic_agent_client")), /declined/);
+      await assert.rejects(provider.finish(tx, new URLSearchParams("code=x&client_id=a&client_id=b")), /declined/);
+    }
     await assert.rejects(provider.finish(tx, params), /Invalid identity/);
     expectedNonce = tx.nonce;
     expiry = "1m ago";

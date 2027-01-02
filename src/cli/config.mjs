@@ -1,6 +1,6 @@
 // @ts-check
 
-import { defaultCloud, personalEndpoint, providers } from "../shared/cloud.mjs";
+import { personalProvider } from "../shared/cloud.mjs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -190,25 +190,23 @@ function modelOption(value, name, fallback) {
  * @returns {import("../shared/cloud.mjs").CloudOptions}
  */
 function cloudOptions(value) {
-  if (value === undefined || value === true) return { ...defaultCloud };
-  if (value === false) return {};
+  if (value === undefined || typeof value === "boolean") return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected cloud provider settings");
   /** @type {import("../shared/cloud.mjs").CloudOptions} */
   const result = {};
   for (const [key, entry] of Object.entries(value)) {
-    const provider = providers.find((item) => item.id === key);
-    if (!provider) throw new Error("Unknown cloud setting. Keep credentials outside the site.");
-    if (entry === false) continue;
-    if (entry === "handoff") {
-      result[provider.id] = entry;
-      continue;
+    if (!["chatgpt", "claude", "gemini"].includes(key)) {
+      throw new Error("Unknown cloud setting. Keep credentials outside the site.");
     }
-    const message = "Expected your HTTPS OAuth Worker origin or handoff for cloud." + key;
+    // A legacy handoff or an identity-only Worker cannot answer a question.
+    if (entry === false || entry === "handoff") continue;
+    const message = "Expected a supported inference connection for cloud." + key;
     if (typeof entry !== "string" || !URL.canParse(entry)) throw new Error(message);
     const url = new URL(entry);
-    if ((url.protocol !== "https:" && !personalEndpoint(key, url.origin))
-        || (entry !== url.origin && entry !== url.origin + "/")) throw new Error(message);
-    result[provider.id] = url.origin;
+    if (entry !== url.origin && entry !== url.origin + "/") throw new Error(message);
+    if (url.protocol === "https:") continue;
+    if (key !== "chatgpt" || !personalProvider({ chatgpt: url.origin })) throw new Error(message);
+    result.chatgpt = url.origin;
   }
   return result;
 }
