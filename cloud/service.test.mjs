@@ -43,7 +43,9 @@ test("sign-in binds state, browser and provider, consumes tickets once and limit
   const cookie = started.headers.get("set-cookie").split(";")[0];
   assert.match(started.headers.get("set-cookie"), /HttpOnly; SameSite=Lax; Secure/);
   const callback = "/chatgpt/callback?code=test&state=" + state;
-  assert.equal((await request(callback)).status, 403);
+  const missingCookie = await request(callback);
+  assert.equal(missingCookie.status, 403);
+  assert.match(await missingCookie.text(), /cookie is missing or changed/);
   assert.equal((await request(callback + "tampered", { cookie })).status, 403);
   assert.equal((await request(callback.replace("chatgpt", "claude"), { cookie })).status, 403);
   assert.equal((await request(callback + "&state=" + state, { cookie })).status, 403);
@@ -168,4 +170,36 @@ test("provider requests reject redirects, including on Workers", async () => {
     return Response.redirect("https://other.example.org");
   }, "https://accounts.google.com/test"), /Provider request failed/);
   assert.equal(calls, 1);
+});
+
+test("offline discovery leaves the launcher running and retries from a fresh login", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "smgen-login-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let requests = 0;
+  const fetcher = async () => {
+    if (++requests === 1) throw new Error("private error details");
+    const issuer = "https://auth.openai.com";
+    return Response.json({ issuer, authorization_endpoint: issuer + "/authorize",
+      token_endpoint: issuer + "/token", jwks_uri: issuer + "/keys" });
+  };
+  const local = new URL("http://127.0.0.1/");
+  const providers = new Map();
+  const server = gateway({ frame, origin: local, providers });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  local.port = server.address().port;
+  providers.set("chatgpt", await makeProvider("chatgpt", local.origin, { CHATGPT_PLAN_DIR: directory }, fetcher));
+  assert.equal(requests, 0);
+  const login = () => fetch(new URL("/chatgpt/login?channel=" + randomUUID(), local), { redirect: "manual" });
+  const offline = await login();
+  assert.equal(offline.status, 502);
+  assert.equal(offline.headers.get("set-cookie"), null);
+  const html = await offline.text();
+  assert.match(html, /Check your connection to auth.openai.com/);
+  assert.doesNotMatch(html, /private error details/);
+  const retry = await login();
+  assert.equal(retry.status, 303);
+  assert.equal(new URL(retry.headers.get("location")).origin, "https://auth.openai.com");
+  assert.equal(requests, 2);
 });

@@ -721,10 +721,14 @@ async function askQuestion(suppliedQuestion) {
     const generationFinishedAt = performance.now();
     if (generation.signal.aborted) throw new DOMException("The answer was stopped.", "AbortError");
     const rawAnswer = assistantMessage.content;
-    const grounding = formatGeneratedAnswer(assistantMessage.content, fitted.sources, finishReason, question);
+    const grounding = formatGeneratedAnswer(rawAnswer, fitted.sources, finishReason, question, provider ? "prose" : "bullets");
     if (!grounding.ok) {
       console.warn("smgen-assistant: rejected ungrounded answer", grounding);
       Object.assign(assistantMessage, documentationAnswer(fitted.sources, question));
+      if (provider) {
+        const quotes = assistantMessage.content.replace(/^- /gmu, "> ").replace(/\n>/gu, "\n\n>");
+        assistantMessage.content = "I couldn’t verify the reply against the docs. Here are the closest passages.\n\n" + quotes;
+      }
     } else {
       assistantMessage.content = grounding.answer;
       assistantMessage.sources = sourceLinks(grounding.sources);

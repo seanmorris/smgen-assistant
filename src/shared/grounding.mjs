@@ -518,28 +518,69 @@ export function formatGroundedMarkdown(answer, sources, finishReason) {
 }
 
 /**
+ * Split prose for source checks without losing the original paragraph or list.
+ * A command containing punctuation stays intact even at a sentence boundary.
+ * @param {string} answer
+ */
+function personalSentences(answer) {
+  const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "sentence" }) : null;
+  const blocks = proseBlocks(answer.replace(/\n(?=[ \t]*(?:[-*+]|\d+\.)\s+)/gu, "\n\n"));
+  return blocks.flatMap((block, paragraph) => {
+    const marker = block.match(/^(?:[-*+]|\d+\.)\s+/u)?.[0] ?? "";
+    const text = block.slice(marker.length).replace(/\s*\n\s*/gu, " ").replace(/\[Source \d+\]/gu, "").trim();
+    if (!segmenter) return [{ text, paragraph, marker }];
+    const mask = text.replace(/`[^`]*`/gu, code => "x".repeat(code.length));
+    return Array.from(segmenter.segment(mask), ({ index, segment }) => ({
+      text: text.slice(index, index + segment.length).trim(), paragraph, marker
+    }));
+  });
+}
+
+/**
+ * Keep adjacent sentences together and cite once per consecutive passage.
+ * @param {Array<{content:string, source:number, paragraph:number, marker:string}>} matched
+ * @param {number[]} used
+ */
+function citedProse(matched, used) {
+  return matched.map((item, index) => {
+    const previous = matched[index - 1];
+    const next = matched[index + 1];
+    const separator = !previous ? "" : previous.paragraph === item.paragraph ? " "
+      : previous.marker && item.marker ? "\n" : "\n\n";
+    const marker = previous?.paragraph === item.paragraph ? "" : item.marker;
+    const citation = next?.paragraph === item.paragraph && next.source === item.source
+      ? "" : ` [Source ${used.indexOf(item.source) + 1}]`;
+    return separator + marker + item.content + citation;
+  }).join("");
+}
+
+/**
  * Match generated prose to documentation and append verified citations.
+ * Keep the small local models' compact output separate from ChatGPT prose.
  *
  * @param {string} answer
  * @param {CorpusChunk[]} sources
  * @param {string | null} _finishReason
  * @param {string} [question]
+ * @param {"bullets" | "prose"} [style]
  * @returns {{ok: true, answer: string, sources: CorpusChunk[], filtered: boolean} | {ok: false, reason: string, unsupported?: string[], missing?: string[]}}
  */
-export function formatGeneratedAnswer(answer, sources, _finishReason, question = "") {
+export function formatGeneratedAnswer(answer, sources, _finishReason, question = "", style = "bullets") {
   const visible = visibleGeneratedText(answer);
   if (!visible) return { ok: false, reason: "empty" };
   if (!sources.length) return { ok: false, reason: "missing-sources" };
-  const rawBlocks = proseBlocks(visible).slice(0, 6);
-  /** @type {Array<{content: string, source: number}>} */
+  const prose = style === "prose";
+  const rawBlocks = prose ? personalSentences(visible)
+    : proseBlocks(visible).slice(0, 6).map((text, paragraph) => ({ text, paragraph, marker: "- " }));
+  /** @type {Array<{content: string, source: number, paragraph: number, marker: string}>} */
   const matched = [];
-  for (const [blockIndex, raw] of rawBlocks.entries()) {
+  for (const [blockIndex, { text: raw, paragraph, marker }] of rawBlocks.entries()) {
     const normalized = stripAnswerFormLabel(raw
       .replace(/^\s*(?:[-*+]|\d+\.)\s*/u, "")
       .replace(/\s*\[Source \d+\]\s*/gu, "")
       .trim());
     if (!normalized
-      || normalized.length > 280
+      || normalized.length > (prose ? 560 : 280)
       || /^#{1,6}\s/u.test(normalized)
       || /(?:`{3,}|~{3,})/u.test(normalized)
       || /<\/?[a-z][a-z\d-]*(?:\s[^>]*)?>/iu.test(normalized.replace(/`[^`\n]*`/gu, ""))) {
@@ -562,14 +603,14 @@ export function formatGeneratedAnswer(answer, sources, _finishReason, question =
     }
     const key = comparable(content).toLocaleLowerCase("en-US");
     if (!matched.some((item) => comparable(item.content).toLocaleLowerCase("en-US") === key)) {
-      matched.push({ content, source: best.index });
+      matched.push({ content, source: best.index, paragraph, marker });
     }
-    if (matched.length >= 4) break;
+    if (!prose && matched.length >= 4) break;
   }
   if (!matched.length) return { ok: false, reason: "unsupported-content" };
   const used = [...new Set(matched.map((item) => item.source))];
   const selected = used.map((index) => sources[index]).filter((source) => source !== undefined);
-  const markdown = matched.map((item) => `- ${item.content} [Source ${used.indexOf(item.source) + 1}]`).join("\n");
+  const markdown = prose ? citedProse(matched, used) : matched.map((item) => `- ${item.content} [Source ${used.indexOf(item.source) + 1}]`).join("\n");
   const coverage = validateQuestionCoverage(markdown, sources, question);
   if (!coverage.ok) return coverage;
   return { ok: true, answer: markdown, sources: selected, filtered: matched.length < rawBlocks.length };
