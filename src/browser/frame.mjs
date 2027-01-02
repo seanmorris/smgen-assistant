@@ -4,7 +4,7 @@ import { personalEndpoint, providers } from "../shared/cloud.mjs";
 import { callService, finishSignIn, popupFeatures, reviewPrompt, signIn } from "./cloud.mjs";
 import { retrieveChunks } from "../shared/retrieval.mjs";
 import { formatExtractiveAnswerSet, formatGeneratedAnswer } from "../shared/grounding.mjs";
-import { fitPrompt, promptMessages, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
+import { fitPrompt, fitPersonalPrompt, promptMessages, MAX_QUESTION_CHARACTERS, questionUsesPreviousContext } from "../shared/prompt.mjs";
 import { adapterCompatibilityIssue, buildDeviceReport, prefersDocumentationAnswers, recommendModel } from "./model-selection.mjs";
 import { renderMarkdown } from "./render.mjs";
 
@@ -713,7 +713,7 @@ async function askQuestion(suppliedQuestion) {
     const module = activeEngine ? await import("./engine-client.mjs") : null;
     const fitted = module && activeEngine ? await fitPrompt(
       question, retrieved, previousQuestion, (messages) => module.countPromptTokens(activeEngine, messages)
-    ) : { messages: promptMessages(question, retrieved), sources: retrieved, promptTokens: null };
+    ) : await fitPersonalPrompt(question, retrieved);
     if (!fitted) {
       activity.article.className = "message assistant error";
       activity.article.textContent = "That question is too long for this model. Shorten it and try again.";

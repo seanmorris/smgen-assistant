@@ -105,8 +105,8 @@ main.assistant { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; he
 #cloud-account.secondary { padding-inline: .55rem; }
 .composer .actions #submit { width: auto; }
 @media (max-width: 23rem) {
-  .text-button { font-size: 0; }
-  .text-button::before { content: "+"; font-size: 1.25rem; }
+  .header-actions .text-button { font-size: 0; }
+  .header-actions .text-button::before { content: "+"; font-size: 1.25rem; }
   .composer-input { min-height: 5.5rem; padding-left: .65rem; }
   .composer-footer { padding-left: .65rem; }
   .model-choice label { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }

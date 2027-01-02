@@ -13,7 +13,7 @@ const failures = [], navigations = [];
 let registered = false;
 try {
   const context = await browser.newContext({
-    viewport: { width: 390, height: 780 }, hasTouch: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"
+    viewport: { width: 320, height: 640 }, hasTouch: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"
   });
   context.setDefaultTimeout(10000);
   await context.addInitScript(() => {
@@ -92,7 +92,15 @@ try {
       const area = f.locator("dialog textarea");
       assert.match(await area.inputValue(), /smgen init/);
       assert.equal(await f.locator("dialog a").getAttribute("href"), url);
+      const readable = async (name) => {
+        const action = f.getByRole("button", { name, exact: true });
+        assert(await action.evaluate(el => parseFloat(getComputedStyle(el).fontSize) > 0 &&
+          getComputedStyle(el, "::before").content !== '"+"'));
+      };
+      await readable("Paste a reply");
       await f.locator("dialog .reply").click();
+      await readable("Back to prompt");
+      await readable("Add to conversation");
       assert(await f.locator("dialog .reply").isDisabled());
       await area.fill("My reply <img src=x> [Source 1]");
       await f.locator("dialog .reply").click();

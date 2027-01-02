@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitPrompt, MAX_OUTPUT_TOKENS, MAX_PROMPT_TOKENS, promptMessages, questionUsesPreviousContext } from "../src/shared/prompt.mjs";
+import { fitPrompt, fitPersonalPrompt, MAX_OUTPUT_TOKENS, MAX_PROMPT_TOKENS, promptMessages, questionUsesPreviousContext } from "../src/shared/prompt.mjs";
 import { questionIntents } from "../src/shared/intent.mjs";
 
 /** @type {import("../src/shared/types.mjs").CorpusChunk[]} */
@@ -83,4 +83,20 @@ test("prompt fitting rejects a question that cannot fit by itself", async () => 
   const fitted = await fitPrompt("x".repeat(MAX_PROMPT_TOKENS + 1), sources, "", countCharacters);
   assert.equal(fitted, null);
   assert.equal(MAX_PROMPT_TOKENS + MAX_OUTPUT_TOKENS, 2048);
+});
+
+test("personal listener fits the serialized request including instructions, escapes and source metadata", async () => {
+  const first = sources[0];
+  assert(first);
+  for (const content of ["x".repeat(12000), "\u0001".repeat(10000)]) {
+    const result = await fitPersonalPrompt("How do I build?", [{ ...first, content }, ...sources]);
+    assert(result);
+    assert.equal(result.sources.length, 1);
+    assert(result.sources[0] && result.sources[0].content.length < content.length);
+    assert(result.messages[0] && result.messages[0].content.length <= 12000);
+    assert(Buffer.byteLength(JSON.stringify({ messages: result.messages })) <= 48000);
+    assert.deepEqual(result.messages, promptMessages("How do I build?", result.sources));
+    assert.equal(result.promptTokens, null);
+  }
+  assert.equal(await fitPersonalPrompt("Q".repeat(4000), sources), null);
 });
