@@ -5,8 +5,8 @@ GPU. ChatGPT, Claude and Gemini follow. Selecting a provider sends nothing.
 
 ## Static sites
 
-By default, **Open** launches the provider's own chat in a portrait popup.
-Readers can sign in there. **Review** prepares an editable prompt on the
+By default, **Sign in to** opens a first-party sign-in page for the selected
+chat. Readers can also open their chat directly from the prompt review. **Review** prepares an editable prompt on the
 device. Readers can copy it, paste it into chat and use **Paste a reply**
 to add the response to the Assistant with relevant documentation links.
 The Assistant never reads the clipboard or the provider's page. Pasted

@@ -3,15 +3,15 @@
 /** @typedef {typeof import("../shared/cloud.mjs").providers[number]} Choice */
 
 /**
- * Center a phone-sized sign-in window over the browser. Leave headroom for
+ * Center a sign-in window with room for consent controls over the browser. Leave headroom for
  * browser chrome and clamp to the current display, including secondary screens.
  * @param {{screenX: number, screenY: number, outerWidth: number, outerHeight: number,
  *   screen: {availWidth: number, availHeight: number, availLeft?: number, availTop?: number}}} host
  */
 export function popupFeatures(host) {
   const { availWidth, availHeight, availLeft, availTop } = host.screen;
-  const height = Math.min(780, Math.max(320, availHeight - 96));
-  const width = Math.min(390, Math.max(320, Math.round(height / 2)), availWidth);
+  const height = Math.min(940, Math.max(320, availHeight - 96), availHeight);
+  const width = Math.min(720, availWidth);
   /** Center along one axis, leaving placement to the browser when display bounds are unavailable.
    * @param {number} start
    * @param {number} size

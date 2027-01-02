@@ -356,7 +356,7 @@ function configureModelPicker(adapter) {
   const local = document.createElement("optgroup");
   local.label = "On this device";
   const cloud = document.createElement("optgroup");
-  cloud.label = "Cloud";
+  cloud.label = "Cloud · Sign in";
   for (const model of models) {
     const issue = adapter ? adapterCompatibilityIssue(adapter, model, deviceMemoryGB) : "Local AI unavailable on this device.";
     const option = document.createElement("option");
@@ -389,9 +389,9 @@ function updateCloudPanel() {
   if (!endpoint) {
     accountButton.classList.remove("secondary");
     accountButton.textContent = oauth ? "Sign in with " + (provider.id === "gemini" ? "Google" : provider.name) + " ↗"
-      : "Open " + provider.name + " ↗";
+      : "Sign in to " + provider.name + " ↗";
     cloudNotice.textContent = (oauth ? "Sign-in via " + new URL(oauth).host + ". " : "") +
-      "Review and copy your prompt. Replies open in " + provider.name + ".";
+      "Sign in on the provider’s site. Use Review to copy your prompt into " + provider.name + ".";
     return;
   }
   accountButton.classList.toggle("secondary", Boolean(session || login));
@@ -421,7 +421,7 @@ function disconnect() {
 accountButton.addEventListener("click", async () => {
   if (generation || !provider) return;
   if (!endpoint) {
-    window.open(oauth || provider.url, "_blank", popupFeatures(window));
+    window.open(oauth || provider.login, "_blank", popupFeatures(window));
     return;
   }
   if (session || login) {

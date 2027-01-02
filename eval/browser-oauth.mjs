@@ -47,13 +47,13 @@ try {
         return route.fulfill({ contentType, body: await readFile(new URL("../dist/browser/" + name, import.meta.url)) });
       }
       assert(request.isNavigationRequest());
-      assert(!url.search && !url.hash);
+      assert((!url.search || providers.some(p => p.login === url.href)) && !url.hash);
       assert(!request.headers().referer);
       navigations.push(url.href);
       const provider = providers.find(p => url.href === login + "/" + p.id + "/login");
       if (provider) return route.fulfill({ contentType: "text/html", headers: { "Referrer-Policy": "no-referrer" },
         body: "<script>location.replace(" + JSON.stringify(provider.url) + ")</script>" });
-      assert(providers.some(p => p.url === url.href));
+      assert(providers.some(p => p.url === url.href || p.login === url.href));
       return route.fulfill({ contentType: "text/html", body: "<title>Provider chat</title>" });
     } catch (error) {
       failures.push(String(error) + " " + url);
@@ -68,22 +68,25 @@ try {
     const select = f.locator("#model-select");
     await f.locator("#question:enabled").waitFor();
     assert.equal(await select.inputValue(), "smgen:docs");
-    for (const { id, url, name } of providers) {
+    assert.deepEqual(await select.locator("optgroup").evaluateAll(groups => groups.map(group => group.label)), ["On this device", "Cloud · Sign in"]);
+    for (const { id, url, name, login: direct } of providers) {
       const previous = navigations.length;
       await select.selectOption("smgen:" + id);
       const draft = "How do I create a site with smgen init?";
       await f.locator("#question").fill(draft);
       const account = f.locator("#cloud-account");
-      assert.match(await account.innerText(), registered ? /^Sign in with/ : /^Open /);
+      assert.match(await account.innerText(), registered ? /^Sign in with/ : /^Sign in to /);
       assert.equal(navigations.length, previous);
       const [popup] = await Promise.all([context.waitForEvent("page"), account.click()]);
-      await popup.waitForURL(url);
+      await popup.waitForURL(registered ? url : direct);
       assert.equal(await popup.evaluate(() => window.opener), null);
       assert.equal(page.url(), base);
       assert.equal(await f.locator("#question").inputValue(), draft);
-      assert.deepEqual(navigations.slice(previous), registered ? [login + "/" + id + "/login", url] : [url]);
+      assert.deepEqual(navigations.slice(previous), registered ? [login + "/" + id + "/login", url] : [direct]);
       const features = await account.evaluate(() => window.requestedPopup);
       assert.match(features, /popup=yes,noopener,noreferrer/);
+      const requestedWidth = Number(new URLSearchParams(features.replaceAll(",", "&")).get("width"));
+      assert.equal(requestedWidth, await account.evaluate(() => Math.min(720, screen.availWidth)));
       await popup.evaluate(() => window.close());
       await f.locator("#submit").click();
       const area = f.locator("dialog textarea");
@@ -99,7 +102,7 @@ try {
       assert(await select.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     if (engine !== webkit) await page.close();
-    console.log(engine.name(), registered ? "OAuth popup" : "direct chat", "passed for all three providers");
+    console.log(engine.name(), registered ? "OAuth popup" : "provider sign-in", "passed for all three providers");
   }
   assert.deepEqual(failures, []);
 } finally {

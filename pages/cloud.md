@@ -12,24 +12,26 @@ menus:
 
 Open the model list beneath the question box. Models that run on this
 device appear first. **Documentation** finds answers without a model.
-**ChatGPT**, **Claude** and **Gemini** appear in the Cloud group below
+**ChatGPT**, **Claude** and **Gemini** appear in the **Cloud · Sign in** group below
 them. Choosing one never sends a question or downloads a local model.
 
 ## Ask in a provider’s chat
 
-1. Choose a provider and type a question. Select **Review** to inspect the
+1. Choose a provider and select **Sign in to ChatGPT**, **Sign in to Claude**
+   or **Sign in to Gemini**. Sign in on the provider’s own site. If you’re
+   already signed in, you can skip this step.
+2. Type a question. Select **Review** to inspect the
    question and related documentation. Edit or remove anything you want
    to keep private.
-2. Select **Copy prompt** and **Open**. Sign in on the provider’s own
-   site, paste the prompt and send it. If clipboard access is blocked,
+3. Select **Copy prompt** and **Open**. Paste the prompt and send it. If clipboard access is blocked,
    copy the selected text using your device’s Copy command.
-3. To keep the response here, copy it from chat, return to **Review**,
+4. To keep the response here, copy it from chat, return to **Review**,
    select **Paste a reply** and add it to the conversation. Check pasted
    replies against the linked documentation. **New chat** clears the
    conversation in this tab.
 
 The arrow beside a name means the answer appears in a separate chat.
-The assistant asks for a portrait popup up to 390 × 780 pixels. Browsers
+The assistant asks for a portrait popup up to 720 × 940 pixels. Browsers
 can choose a different size or open a tab.
 
 ## Sign in from the Assistant
@@ -42,7 +44,7 @@ does not enable automatic replies from a consumer subscription.
 
 ## Configure a site
 
-The default static setup opens all three chats directly. Set `cloud: false`
+By default, sign-in and chat both open on the provider’s site. Set `cloud: false`
 in `.smgen-assistant.yaml` to hide the group. A mapping shows only the
 listed providers. This example uses the site's own sign-in Worker for
 ChatGPT and Claude and a direct link for Gemini.
