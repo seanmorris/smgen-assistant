@@ -80,9 +80,10 @@ https://example.github.io/project/__smgen-assistant/corpus.json
 https://example.github.io/project/__smgen-assistant/lotus.svg
 ```
 
-Open the site in a WebGPU browser. Confirm that an incompatible device receives
-no launcher, a compatible device loads no iframe before activation, and opening
-the panel resolves every assistant asset under the repository path.
+Check that the launcher appears with and without WebGPU, the iframe loads
+only after activation and all assistant assets resolve under the repository
+path. For [cloud sign-in](cloud.html), register each callback on the
+Worker’s own HTTPS origin.
 
 GitHub Pages serves the site over HTTPS, which satisfies the secure-context
 requirement for WebGPU.

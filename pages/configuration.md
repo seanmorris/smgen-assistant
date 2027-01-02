@@ -154,12 +154,14 @@ boundaries and overlapping pages and output directories.
 
 ## Change Models
 
-iPhone and iPad browsers use documentation excerpts without a model. They hide
-the model picker and ignore saved selections.
+The selector lists local models first, followed by Documentation and
+[cloud providers](cloud.html). Use `cloud: false` to keep all processing
+local. An iPhone, iPad or browser without a compatible GPU starts with
+Documentation.
 
-Changing the selection releases the active engine. The next question downloads
-or opens the new model. The browser stores the choice for that assistant URL,
-and WebLLM caches each downloaded model separately.
+Changing the selection releases the active engine. WebLLM downloads a
+selected local model on the next question and caches each model separately.
+Only local model selections are saved for future visits.
 
 Choose models on the devices that will use the site. The
 [Development](development.html) page describes the device probe and evaluation

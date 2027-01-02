@@ -54,19 +54,18 @@ menus:
 smgen-assistant adds a local documentation assistant to an
 [SMGen](https://seanmorris.github.io/smgen/) site. It builds a static search
 corpus from the site's Markdown and runs WebLLM in the visitor's browser.
-Questions, retrieved passages, and generated answers remain on that device.
+Local questions, excerpts and answers stay on that device. Readers can
+also [choose a cloud provider](cloud.html) below the local models.
 
-The published site does not need an application server. It serves HTML, the
-assistant bundle, the documentation corpus, and a small configuration file as
-static assets.
+The default setup uses static files. A site can add a Cloudflare Worker
+for OAuth sign-in.
 
 ## Requirements
 
 The build requires Node.js 20 or newer and an existing SMGen site. See the
 [SMGen installation guide](https://seanmorris.github.io/smgen/index.html) to
-create one. Generated answers need a browser with WebGPU and enough memory for
-at least one configured model. iPhone and iPad browsers use documentation
-excerpts with source links and do not require WebGPU.
+create one. Local generation requires WebGPU and enough memory for one
+configured model. Other devices can use documentation excerpts or a cloud provider.
 
 Install the package in the site project:
 
@@ -97,16 +96,14 @@ smgen build
 smgen serve
 ```
 
-Open <http://localhost:8000>. The lotus launcher appears after the small loader
-confirms that one configured model fits the browser's WebGPU adapter, or that
-the device uses documentation answers. The iframe and corpus load when the
-visitor opens the assistant.
+Open <http://localhost:8000>. The lotus launcher appears after loading the
+configuration. The iframe and corpus load when the visitor opens the assistant.
 
 ## First Question
 
-On iPhone and iPad, questions return matching documentation excerpts without
-downloading a model. On other supported browsers, the first question starts
-the selected model download. The interface reports
+On iPhone, iPad and devices without a compatible GPU, questions return
+matching documentation excerpts by default. For a local model the first
+question starts its download. The interface reports
 the estimated download and memory use before it starts. WebLLM stores the model
 in browser storage for later visits.
 

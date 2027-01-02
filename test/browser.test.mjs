@@ -82,7 +82,7 @@ class FakeElement {
   focus() {}
 }
 
-test("loader verifies model support before showing its deferred launcher", async () => {
+test("loader verifies the configuration before showing its deferred launcher", async () => {
   /** @type {FakeElement[]} */
   const appended = [];
   const head = { append: (/** @type {FakeElement} */ element) => appended.push(element) };
@@ -228,31 +228,20 @@ test("loader verifies model support before showing its deferred launcher", async
   assert.equal(button?.classes.has("is-open"), false);
 });
 
-test("loader stays hidden when no configured model matches the adapter", async () => {
+test("loader offers local documentation without checking GPU compatibility", async () => {
   /** @type {FakeElement[]} */
   const appended = [];
   const context = {
     URL,
     navigator: {
-      deviceMemory: 32,
-      gpu: {
-        requestAdapter: async () => ({
-          features: new Set(),
-          limits: {
-            maxBufferSize: 512 * 1024 * 1024,
-            maxStorageBufferBindingSize: 256 * 1024 * 1024,
-            maxComputeWorkgroupStorageSize: 32 * 1024,
-            maxStorageBuffersPerShaderStage: 10
-          }
-        })
-      }
+      get gpu() { throw new Error("The launcher should not probe WebGPU"); }
     },
     fetch: async () => ({
       ok: true,
       json: async () => ({ model: { id: "f16-only-q4f16_1", label: "f16 only" } })
     }),
     location: { href: "https://example.test/project/page.html" },
-    sessionStorage: { getItem: () => "1", setItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {} },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
       currentScript: { src: "https://example.test/project/__smgen-assistant/loader.js" },
@@ -278,7 +267,7 @@ test("loader stays hidden when no configured model matches the adapter", async (
   vm.runInNewContext(source, context);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(appended.map((element) => element.tagName), ["STYLE", "BUTTON"]);
-  assert.equal(appended[1]?.hidden, true);
+  assert.equal(appended[1]?.hidden, false);
 });
 
 test("mobile Apple browsers use documentation answers, including desktop-mode iPads", () => {
@@ -463,7 +452,7 @@ test("multiple configured models use a persistent deferred picker", async () => 
   const frameSource = await readFile(new URL("../src/browser/frame.mjs", import.meta.url), "utf8");
   const frameHtml = await readFile(new URL("../src/browser/frame.html", import.meta.url), "utf8");
   assert.match(frameHtml, /<select id="model-select"><\/select>/u);
-  assert.match(frameSource, /models\.length < 2/u);
+  assert.match(frameSource, /modelSelectElement\.replaceChildren\(local\)[\s\S]*modelSelectElement\.append\(cloud\)/u);
   assert.match(frameSource, /localStorage\.setItem\(modelKey, nextModel\.id\)/u);
   assert.match(frameSource, /await module\.releaseAssistantEngine\(previousEngine\)/u);
   assert.match(frameSource, /model: selectedModel/u);
